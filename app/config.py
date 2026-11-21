@@ -97,6 +97,14 @@ class Config:
     JOLPICA_MIN_REQUEST_INTERVAL_SECONDS = 0.3
     JOLPICA_REQUEST_TIMEOUT_SECONDS = 15
 
+    # OpenF1 fallback: when Jolpica has nothing (or lacks pole time, grid
+    # or pit stops) this long after a quali/race's scheduled end, take it
+    # from OpenF1 and keep the session provisional until Jolpica lands.
+    OPENF1_FALLBACK_ENABLED = _env_bool("OPENF1_FALLBACK_ENABLED", True)
+    OPENF1_FALLBACK_DELAY_MINUTES = _env_int("OPENF1_FALLBACK_DELAY_MINUTES", 30)
+    OPENF1_BASE_URL = os.environ.get("OPENF1_BASE_URL", "https://api.openf1.org/v1").rstrip("/")
+    OPENF1_REQUEST_TIMEOUT_SECONDS = 15
+
     # -------------------------------------------------------------------------
     # Season + scheduler
     # -------------------------------------------------------------------------
@@ -254,6 +262,8 @@ class TestingConfig(Config):
     TESTING = True
     DEBUG = True
     WTF_CSRF_ENABLED = False
+    # Tests pass a fake OpenF1 client explicitly; never hit the real one.
+    OPENF1_FALLBACK_ENABLED = False
     SQLALCHEMY_DATABASE_URI = os.environ.get(
         "TEST_DATABASE_URL",
         "postgresql://f1user:f1pass@localhost:5432/f1predictions_test",

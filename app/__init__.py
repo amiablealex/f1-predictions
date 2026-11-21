@@ -46,6 +46,8 @@ def create_app(config_class=None) -> Flask:
 
     from app.cli import seed_test_predictions
     app.cli.add_command(seed_test_predictions)
+    from app.cli import openf1_check
+    app.cli.add_command(openf1_check)
 
     return app
 

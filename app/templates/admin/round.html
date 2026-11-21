@@ -39,6 +39,7 @@
           {{ s.scheduled_start|local_time }}
           {% if s.results_fetched_at %}· fetched {{ s.results_fetched_at|local_time('%a %H:%M') }}{% endif %}
           {% if s.scored_at %}· scored {{ s.scored_at|local_time('%a %H:%M') }}{% endif %}
+          {% if s.results_source %}· source {{ s.results_source }}{% endif %}
         </div>
         {% if missing.get(s.id) %}
           <div class="xs muted">missing: {{ missing[s.id] }}</div>

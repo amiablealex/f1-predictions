@@ -374,6 +374,9 @@ def round_set_pole_time(round_id: int):
         flash(f"Couldn't read '{raw}' as a pole time. Use m:ss.mmm, e.g. 1:10.123.", "error")
         return _back(round_id)
     quali.pole_time_ms = ms
+    if quali.results_source != "openf1":
+        # OpenF1-sourced quali stays provisional until Jolpica lands.
+        quali.results_source = "manual"
     reassess_session(current_app, quali)
     flash(f"Pole time set to {format_lap_time(ms)}; quali {quali.status.value}.", "success")
     return _back(round_id)

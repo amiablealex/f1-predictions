@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- OpenF1 fallback for qualifying and the race. From 30 min after a session's scheduled end (`OPENF1_FALLBACK_DELAY_MINUTES`, when OpenF1's free tier reopens), a session Jolpica has nothing for is taken from OpenF1: qualifying positions and times, or race positions, statuses, grid and pit stops (fastest lap is left to Jolpica and withheld meanwhile). When Jolpica has results but no pole time, grid or pit stops, just that piece comes from OpenF1. Any OpenF1 data marks the session `results_source = openf1` and keeps it provisional until Jolpica supplies it, which always overwrites. Car numbers map through the round's lineup; a stand-in is matched by acronym and takes a team-mate's team; anything unresolvable skips the fallback for that poll. `OPENF1_FALLBACK_ENABLED=false` turns it off.
+- `flask openf1-check <round>` prints what the fallback would ingest for a round, without writing.
+- Admin round page shows each session's data source.
 - Provisional results. Jolpica publishes in stages (finishing order first, grid, fastest lap, pit stops and quali times later), so any non-empty result set is now ingested and scored straight away. A session missing inputs goes `provisional`: picks that depend on the missing data are withheld (shown unscored, not 0) and the worker keeps polling, re-scoring only when the data changes. It completes once the data is whole, or 48 h after session start (`RESULTS_FINALISE_AFTER_HOURS`). `PROVISIONAL_RESULTS_ENABLED=false` restores the old gate.
 - Qualifying is checked for a pole time, and an admin can enter one manually when Jolpica has no quali times. A published time replaces it on re-fetch.
 - Admin round page (`/admin/round/<id>`) with session status, missing inputs, Refresh, Finalise and the pole-time form. The dashboard lists rounds with a "Needs attention" section; worker triggers are collapsed.

@@ -25,12 +25,16 @@ GRID = "grid"
 FASTEST_LAP = "fastest_lap"
 PIT_STOPS = "pit_stops"
 POLE_TIME = "pole_time"
+# Some data came from the OpenF1 fallback: keeps the session provisional
+# until Jolpica supplies it, but withholds no picks.
+OFFICIAL = "official"
 
 LABELS = {
     GRID: "starting grid",
     FASTEST_LAP: "fastest lap",
     PIT_STOPS: "pit stops",
     POLE_TIME: "pole time",
+    OFFICIAL: "official results",
 }
 
 # Missing input → (prediction kinds, special keys) that can't be scored.
@@ -71,6 +75,13 @@ def missing_inputs(session: Session) -> set[str]:
     Queries rather than relationship collections so it's correct straight
     after an ingest flush.
     """
+    missing = _missing_data(session)
+    if session.results_source == "openf1":
+        missing.add(OFFICIAL)
+    return missing
+
+
+def _missing_data(session: Session) -> set[str]:
     if session.session_type == SessionType.QUALIFYING:
         return set() if session.pole_time_ms is not None else {POLE_TIME}
 

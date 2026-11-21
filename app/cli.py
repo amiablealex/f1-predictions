@@ -306,3 +306,45 @@ def seed_test_predictions(user_id, season, round_number):
         if s and s.status == SessionStatus.COMPLETED:
             phase_scoring_job(current_app._get_current_object(), rd.id, phase)
             click.echo(f"  re-scored phase {phase.value}")
+
+
+@click.command("openf1-check")
+@click.argument("round_number", type=int)
+@click.option("--season", type=int, default=None, help="Defaults to F1_SEASON.")
+@with_appcontext
+def openf1_check(round_number, season):
+    """Show what the OpenF1 fallback would ingest for a round. Writes nothing.
+
+    Read-only against whichever DATABASE_URL is set; uses the round's lineup
+    to map car numbers, exactly as the worker does.
+    """
+    from app.api.openf1 import OpenF1Unavailable, build_openf1_client
+    from app.api.jolpica import format_lap_time
+    from worker.openf1_fallback import FallbackSkipped, OpenF1Fallback
+
+    season = season or current_app.config["F1_SEASON"]
+    rd = db.session.query(Round).filter_by(season=season, round_number=round_number).one_or_none()
+    if rd is None:
+        raise click.ClickException(f"No round {season}/{round_number}")
+    fb = OpenF1Fallback(build_openf1_client(current_app.config))
+    click.echo(f"R{rd.round_number} {rd.gp_name}")
+    for s in sorted(rd.sessions, key=lambda x: x.scheduled_start):
+        try:
+            if s.session_type == SessionType.QUALIFYING:
+                entries, _ = fb.qualifying(rd, s)
+                click.echo(f"\nQualifying: {len(entries)} rows, pole "
+                           f"{format_lap_time(entries[0].best_time_ms) if entries[0].best_time_ms else 'none'}")
+                for e in entries:
+                    t = format_lap_time(e.best_time_ms) if e.best_time_ms else "-"
+                    click.echo(f"  P{e.position:<2} #{e.car_number:<3} {e.driver_ref:<18} {e.constructor_name or '?':<16} {t}")
+            elif s.session_type == SessionType.RACE:
+                entries, stops, _ = fb.race(rd, s)
+                with_grid = sum(1 for e in entries if e.grid is not None)
+                click.echo(f"\nRace: {len(entries)} rows, grid on {with_grid}, {len(stops)} pit stops")
+                for e in entries:
+                    click.echo(f"  P{e.position:<2} #{e.car_number:<3} {e.driver_ref:<18} "
+                               f"{e.constructor_name or '?':<16} {e.status:<14} grid {e.grid or '-':<3} "
+                               f"laps {e.laps_completed} time_ms {e.race_time_ms or '-'}")
+        except (OpenF1Unavailable, FallbackSkipped) as exc:
+            click.echo(f"\n{s.session_type.value}: skipped — {exc}")
+    db.session.rollback()

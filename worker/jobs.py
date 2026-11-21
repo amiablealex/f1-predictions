@@ -21,6 +21,7 @@ from app.api.exceptions import (
     JolpicaTransientError,
 )
 from app.api.jolpica import JolpicaClient
+from app.api.openf1 import OpenF1Client, OpenF1Unavailable, build_openf1_client
 from app.extensions import db
 from app.models.driver import Driver, RoundDriver
 from app.models.prediction import (
@@ -50,6 +51,7 @@ from app.models.round import (
 from app.scoring.engine import UserPredictions, build_phase_scores
 from app.scoring.provisional import describe as describe_missing
 from app.scoring.provisional import missing_inputs, withheld_for_session
+from worker.openf1_fallback import FallbackSkipped, OpenF1Fallback, fallback_due
 from worker.ingest import (
     PHASE_KINDS,
     copy_round_drivers_from_previous,
@@ -263,7 +265,9 @@ def _race_results_complete(
 _POLLED_STATUSES = (SessionStatus.PENDING_RESULTS, SessionStatus.PROVISIONAL)
 
 
-def results_poll_job(app: Flask, client: JolpicaClient) -> None:
+def results_poll_job(
+    app: Flask, client: JolpicaClient, openf1: OpenF1Client | None = None,
+) -> None:
     """For every session awaiting results or still provisional, fetch and ingest.
 
     With PROVISIONAL_RESULTS_ENABLED (default), any non-empty result set is
@@ -275,9 +279,18 @@ def results_poll_job(app: Flask, client: JolpicaClient) -> None:
 
     With the flag off, the old gate applies: race-style results wait until
     complete, and partial data is accepted after RESULTS_PENDING_TIMEOUT_HOURS.
+
+    OpenF1 fallback (OPENF1_FALLBACK_ENABLED, provisional mode only): see
+    worker/openf1_fallback.py. `openf1` is injected by tests; otherwise a
+    client is built from config when the fallback is enabled.
     """
     with app.app_context():
         provisional_on = current_app.config.get("PROVISIONAL_RESULTS_ENABLED", True)
+        fallback: OpenF1Fallback | None = None
+        if provisional_on and openf1 is not None:
+            fallback = OpenF1Fallback(openf1)
+        elif provisional_on and current_app.config.get("OPENF1_FALLBACK_ENABLED", False):
+            fallback = OpenF1Fallback(build_openf1_client(current_app.config))
         session_ids = [
             sid for (sid,) in db.session.query(Session.id)
             .filter(Session.status.in_(_POLLED_STATUSES))
@@ -289,10 +302,13 @@ def results_poll_job(app: Flask, client: JolpicaClient) -> None:
             s = db.session.get(Session, sid)
             if s is None or s.status not in _POLLED_STATUSES:
                 continue
-            _poll_session(app, client, s, provisional_on)
+            _poll_session(app, client, s, provisional_on, fallback)
 
 
-def _poll_session(app: Flask, client: JolpicaClient, s: Session, provisional_on: bool) -> None:
+def _poll_session(
+    app: Flask, client: JolpicaClient, s: Session, provisional_on: bool,
+    fallback: OpenF1Fallback | None = None,
+) -> None:
     round_obj = s.round
     prev_status = s.status
     before = _results_signature(s)
@@ -301,7 +317,7 @@ def _poll_session(app: Flask, client: JolpicaClient, s: Session, provisional_on:
         s.session_type.value, round_obj.season, round_obj.round_number,
     )
     try:
-        _fetch_and_ingest_session(client, round_obj, s, gate=not provisional_on)
+        _fetch_and_ingest_session(client, round_obj, s, gate=not provisional_on, fallback=fallback)
     except JolpicaNotFoundError:
         log.info(
             "results_poll: results not yet available for %s round %d",
@@ -519,22 +535,65 @@ def _check_race_results(api_results: list, session_obj: Session, gate: bool) -> 
 
 def _fetch_and_ingest_session(
     client: JolpicaClient, round_obj: Round, session_obj: Session, gate: bool = True,
+    fallback: OpenF1Fallback | None = None,
 ) -> None:
     """Dispatch to the right Jolpica endpoint, then write results to the DB.
 
     `gate=True` holds race-style results back until they look complete
     (the pre-provisional behaviour); `gate=False` ingests any non-empty set.
+    `fallback` fills in from OpenF1 what Jolpica doesn't have yet.
     """
     season, round_no = round_obj.season, round_obj.round_number
     if session_obj.session_type == SessionType.QUALIFYING:
-        api_results = client.get_qualifying_results(season, round_no)
+        try:
+            api_results = client.get_qualifying_results(season, round_no)
+        except JolpicaNotFoundError:
+            if _openf1_full(fallback, round_obj, session_obj):
+                return
+            raise
         drivers = _drivers_for_entries(api_results)
         ingest_qualifying_results(db.session, session_obj, api_results, drivers)
+        jolpica_pole = next((e.best_time_ms for e in api_results if e.position == 1), None)
+        if jolpica_pole is not None:
+            session_obj.results_source = "jolpica"
+        elif session_obj.results_source == "manual" and session_obj.pole_time_ms is not None:
+            pass   # admin-entered pole stands until Jolpica publishes one
+        else:
+            pole = _openf1_try(
+                fallback, session_obj, "pole time",
+                lambda: fallback.pole_time_ms(round_obj, session_obj),
+            )
+            if pole is not None:
+                session_obj.pole_time_ms = pole
+                session_obj.results_source = "openf1"
+            elif session_obj.results_source is None:
+                session_obj.results_source = "jolpica"
     elif session_obj.session_type == SessionType.RACE:
-        api_results = client.get_race_results(season, round_no)
+        try:
+            api_results = client.get_race_results(season, round_no)
+        except JolpicaNotFoundError:
+            if _openf1_full(fallback, round_obj, session_obj):
+                return
+            raise
+        if not api_results and not gate and _openf1_full(fallback, round_obj, session_obj):
+            return
         _check_race_results(api_results, session_obj, gate)
         drivers = _drivers_for_entries(api_results)
         ingest_race_results(db.session, session_obj, api_results, drivers)
+        from_openf1 = False
+
+        # Grid: Jolpica often publishes the order hours before the grid.
+        if sum(1 for e in api_results if e.grid is not None) < len(api_results) * 0.8:
+            grid = _openf1_try(
+                fallback, session_obj, "grid",
+                lambda: fallback.grid(round_obj, session_obj),
+            )
+            if grid:
+                for row in db.session.query(SessionResult).filter_by(session_id=session_obj.id):
+                    if row.grid_position is None and row.car_number in grid:
+                        row.grid_position = grid[row.car_number]
+                        from_openf1 = True
+
         # Fetch pit-stops in the same pass — needed for specials.
         try:
             api_stops = client.get_pit_stops(season, round_no)
@@ -543,19 +602,24 @@ def _fetch_and_ingest_session(
             ingest_pit_stops(db.session, round_obj, api_stops, stop_drivers)
         except JolpicaNotFoundError:
             log.info("pit-stops not yet available for round %d", round_no)
-        # Compute special outcomes from the freshly-ingested race + stops.
-        # Queried rather than read from relationship collections, which
-        # can still hold rows deleted by the replace above.
-        upsert_special_outcomes(
-            db.session, round_obj,
-            race_results=(
-                db.session.query(SessionResult)
-                .filter_by(session_id=session_obj.id)
-                .order_by(SessionResult.position)
+            ref_by_number = dict(
+                db.session.query(SessionResult.car_number, Driver.driver_ref)
+                .join(Driver, Driver.id == SessionResult.actual_driver_id)
+                .filter(SessionResult.session_id == session_obj.id)
                 .all()
-            ),
-            pit_stops=db.session.query(PitStop).filter_by(round_id=round_obj.id).all(),
-        )
+            )
+            stops = _openf1_try(
+                fallback, session_obj, "pit stops",
+                lambda: fallback.pit_stops(round_obj, session_obj, ref_by_number),
+            )
+            if stops:
+                ingest_pit_stops(
+                    db.session, round_obj, stops, _drivers_by_ref(set(ref_by_number.values())),
+                )
+                from_openf1 = True
+
+        session_obj.results_source = "openf1" if from_openf1 else "jolpica"
+        _upsert_race_specials(round_obj, session_obj)
     elif session_obj.session_type == SessionType.SPRINT_RACE:
         api_results = client.get_sprint_race_results(season, round_no)
         _check_race_results(api_results, session_obj, gate)
@@ -568,6 +632,74 @@ def _fetch_and_ingest_session(
         session_obj.results_fetched_at = _utcnow()
     else:
         log.warning("Unexpected session type for results poll: %s", session_obj.session_type)
+
+
+def _upsert_race_specials(round_obj: Round, session_obj: Session) -> None:
+    """Special outcomes from the freshly-ingested race + stops. Queried
+    rather than read from relationship collections, which can still hold
+    rows deleted by an ingest's replace."""
+    upsert_special_outcomes(
+        db.session, round_obj,
+        race_results=(
+            db.session.query(SessionResult)
+            .filter_by(session_id=session_obj.id)
+            .order_by(SessionResult.position)
+            .all()
+        ),
+        pit_stops=db.session.query(PitStop).filter_by(round_id=round_obj.id).all(),
+    )
+
+
+def _openf1_due(s: Session) -> bool:
+    return fallback_due(
+        s,
+        current_app.config["SESSION_DURATION_MINUTES"],
+        current_app.config.get("OPENF1_FALLBACK_DELAY_MINUTES", 30),
+        _utcnow(),
+    )
+
+
+def _openf1_try(fallback: OpenF1Fallback | None, s: Session, what: str, fn):
+    """Run an OpenF1 lookup if the fallback is on and the session is old
+    enough for OpenF1's free tier. Any failure means "not this poll"."""
+    if fallback is None or not _openf1_due(s):
+        return None
+    try:
+        return fn()
+    except (OpenF1Unavailable, FallbackSkipped) as exc:
+        log.info("openf1: %s round %d %s not available: %s",
+                 s.session_type.value, s.round_id, what, exc)
+        return None
+
+
+def _openf1_full(fallback: OpenF1Fallback | None, round_obj: Round, s: Session) -> bool:
+    """Jolpica has nothing: take the whole session from OpenF1. Never
+    replaces results Jolpica has already supplied."""
+    if fallback is None:
+        return False
+    has_rows = db.session.query(SessionResult.id).filter_by(session_id=s.id).first() is not None
+    if has_rows and s.results_source != "openf1":
+        return False
+    if s.session_type == SessionType.QUALIFYING:
+        got = _openf1_try(fallback, s, "qualifying", lambda: fallback.qualifying(round_obj, s))
+        if got is None:
+            return False
+        entries, drivers = got
+        ingest_qualifying_results(db.session, s, entries, drivers)
+    elif s.session_type == SessionType.RACE:
+        got = _openf1_try(fallback, s, "race", lambda: fallback.race(round_obj, s))
+        if got is None:
+            return False
+        entries, stops, drivers = got
+        ingest_race_results(db.session, s, entries, drivers)
+        ingest_pit_stops(db.session, round_obj, stops, drivers)
+        _upsert_race_specials(round_obj, s)
+    else:
+        return False
+    s.results_source = "openf1"
+    log.info("results_poll: %s round %d taken from OpenF1 (nothing from Jolpica yet)",
+             s.session_type.value, round_obj.round_number)
+    return True
 
 
 def _bootstrap_lineup_if_empty(client: JolpicaClient, round_obj: Round) -> None:

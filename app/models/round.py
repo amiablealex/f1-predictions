@@ -229,6 +229,10 @@ class Session(db.Model):
     # For qualifying sessions: pole time stored in milliseconds, computed
     # from the fastest of the actual driver's Q1/Q2/Q3 laps.
     pole_time_ms: Mapped[int | None] = mapped_column(Integer)
+    # Where non-Jolpica data in this session came from: None/"jolpica" =
+    # all Jolpica; "openf1" = some or all from the OpenF1 fallback (kept
+    # provisional until Jolpica supplies it); "manual" = admin pole time.
+    results_source: Mapped[str | None] = mapped_column(String(16))
     # For the main race: the driver_id (master Driver.id) who set the fastest lap.
     fastest_lap_driver_id: Mapped[int | None] = mapped_column(ForeignKey("drivers.id"))
     # For the main race: count of cars that did not finish.
