@@ -1,7 +1,16 @@
 {# Reusable macros shared across views. #}
 
-{% macro round_header(round_obj, prev_round=None, next_round=None, friend_username=None, compare_league_id=None) %}
-  {% if compare_league_id %}
+{% macro round_header(round_obj, prev_round=None, next_round=None, friend_username=None, compare_league_id=None, classification_tab=None) %}
+  {% if classification_tab %}
+    {% set prev_url = url_for('rounds.classification',
+                              season=prev_round.season,
+                              round_number=prev_round.round_number,
+                              s=classification_tab, u=friend_username) if prev_round %}
+    {% set next_url = url_for('rounds.classification',
+                              season=next_round.season,
+                              round_number=next_round.round_number,
+                              s=classification_tab, u=friend_username) if next_round %}
+  {% elif compare_league_id %}
     {% set prev_url = url_for('leaderboard.compare',
                               league_id=compare_league_id,
                               round=prev_round.round_number) if prev_round %}

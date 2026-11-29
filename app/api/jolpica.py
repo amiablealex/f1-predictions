@@ -152,6 +152,9 @@ class APIQualifyingEntry:
     # Full driver record, so ingestion can create a debutant (e.g. a
     # reserve) that isn't in the master list yet.
     driver: APIDriver | None = None
+    q1_ms: int | None = None
+    q2_ms: int | None = None
+    q3_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -499,6 +502,7 @@ class JolpicaClient:
                 best_time_ms=best,
                 constructor_name=(r.get("Constructor") or {}).get("name"),
                 driver=self._maybe_driver(r["Driver"]),
+                q1_ms=q1, q2_ms=q2, q3_ms=q3,
             ))
         self._require_unique_positions(entries, path)
         entries.sort(key=lambda e: e.position)

@@ -48,6 +48,8 @@ def create_app(config_class=None) -> Flask:
     app.cli.add_command(seed_test_predictions)
     from app.cli import openf1_check
     app.cli.add_command(openf1_check)
+    from app.cli import backfill_quali_times
+    app.cli.add_command(backfill_quali_times)
 
     return app
 

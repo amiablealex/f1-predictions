@@ -1561,3 +1561,31 @@ a.season-chart__col:focus-visible .season-chart__bar { background: rgba(79, 107,
   margin-top: 4px;
   text-align: center;
 }
+
+/* ---- Classification page (rounds/classification.html) ----
+   Full session result: position, driver, time/gap. Bracket labels reuse
+   the column-header look; statuses and FL are quiet text, not pills. */
+.heading-link { color: inherit; text-decoration: none; }
+.class-row {
+  display: grid;
+  grid-template-columns: 1.75rem 1fr auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--c-border);
+  font-size: var(--fs-sm);
+}
+.class-row--end { border-bottom: none; }
+.class-row__pos,
+.class-row__right { text-align: right; color: var(--c-ink-muted); font-variant-numeric: tabular-nums; }
+.class-bracket {
+  font-size: var(--fs-xs);
+  color: var(--c-ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  padding: var(--space-4) 0 6px;
+  border-bottom: 1px solid var(--c-border);
+}
+.class-bracket:first-child { padding-top: var(--space-1); }
+.class-tag { margin-left: 6px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; color: var(--c-ink-muted); }

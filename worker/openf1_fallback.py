@@ -57,6 +57,13 @@ def _best_ms(duration) -> int | None:
     return _ms(duration)
 
 
+def _segment_ms(duration) -> tuple[int | None, int | None, int | None]:
+    """(Q1, Q2, Q3) from a qualifying `duration` list."""
+    times = [_ms(d) for d in duration] if isinstance(duration, list) else []
+    times = (times + [None, None, None])[:3]
+    return times[0], times[1], times[2]
+
+
 def _number(row: dict) -> int | None:
     try:
         return int(row["driver_number"])
@@ -153,9 +160,11 @@ class OpenF1Fallback:
         for pos, r in ordered:
             n = _number(r)
             driver, constructor = resolved[n]
+            q1, q2, q3 = _segment_ms(r.get("duration"))
             entries.append(APIQualifyingEntry(
                 position=pos, car_number=n, driver_ref=driver.driver_ref,
                 best_time_ms=_best_ms(r.get("duration")), constructor_name=constructor,
+                q1_ms=q1, q2_ms=q2, q3_ms=q3,
             ))
         return entries, {d.driver_ref: d for d, _ in resolved.values()}
 

@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "_macros.html" import round_header %}
+
+{% set tab_labels = {'sprint': 'Sprint', 'quali': 'Qualifying', 'race': 'Race'} %}
+{% set card_titles = {'sprint': 'Sprint Race', 'quali': 'Qualifying', 'race': 'Race'} %}
+
+{% block content %}
+<a class="back-link" href="{{ back_url }}">‹ {{ back_label }}</a>
+
+{{ round_header(rd, prev_round=prev_round, next_round=next_round,
+                friend_username=friend_username, classification_tab=tab) }}
+
+<div class="leaderboard-tabs">
+  {% for t in tabs %}
+    <a href="{{ url_for('rounds.classification', season=rd.season, round_number=rd.round_number, s=t, u=friend_username) }}"
+       class="btn btn--small {{ 'btn--primary' if t == tab else 'btn--secondary' }}"
+       {% if t == tab %}aria-current="page"{% endif %}>{{ tab_labels[t] }}</a>
+  {% endfor %}
+</div>
+
+{# Same short lines as the round page, scoped to this session #}
+{% set status = session.status.value if session else None %}
+{% if status == 'in_progress' %}
+  <div class="status-banner status-banner--live">
+    <span class="status-banner__dot"></span>
+    Session live · result follows
+  </div>
+{% elif status == 'pending_results' %}
+  <div class="status-banner status-banner--pending">Awaiting official results</div>
+{% elif status == 'provisional' %}
+  <div class="status-banner status-banner--pending">Provisional result · may change</div>
+{% endif %}
+
+<section class="card">
+  <div class="row row--space">
+    <h3>{{ card_titles[tab] }}</h3>
+    {% if not (session and session.status.value == 'completed') %}
+      <span class="{{ (session.status if session else None)|session_status_class }}">
+        {{ session|session_status_detail }}
+      </span>
+    {% endif %}
+  </div>
+
+  {% if not view.rows %}
+    <p class="muted small">No result yet.</p>
+  {% else %}
+    <div class="phase-grid">
+      {% for row in view.rows %}
+        {% if row.bracket %}
+          <div class="class-bracket">{{ row.bracket }}</div>
+        {% endif %}
+        <div class="class-row{% if row.ends_group %} class-row--end{% endif %}">
+          <span class="class-row__pos">{{ row.position }}</span>
+          <span>
+            {{ row.driver|driver_label }}
+            {%- if row.stand_in %}<span class="result-star">*</span>{% endif -%}
+            {%- if row.fastest_lap %}<span class="class-tag" title="Fastest lap">FL</span>{% endif -%}
+          </span>
+          <span class="class-row__right">
+            {%- if row.status %}<span class="class-tag">{{ row.status }}</span>{% else %}{{ row.right }}{% endif -%}
+          </span>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+
+{% if view.fastest_lap_pending or view.stand_ins %}
+  <p class="muted small" style="margin-top:1rem;">
+    {%- if view.fastest_lap_pending %}Fastest lap appears with the official result. {% endif -%}
+    {%- if view.stand_ins %}Stand-ins this session: {{ view.stand_ins|join(', ') }}. * Seat driven by a stand-in. Points follow the seat.{% endif -%}
+  </p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if auto_refresh %}
+<script>
+  // Results are still arriving: reload every 2 minutes while the page is
+  // visible, and straight away on return if it's been longer than that.
+  (function () {
+    var EVERY = 120000;
+    var loaded = Date.now();
+    function maybeReload() {
+      if (document.visibilityState === 'visible' && Date.now() - loaded >= EVERY) {
+        location.reload();
+      }
+    }
+    setInterval(maybeReload, 15000);
+    document.addEventListener('visibilitychange', maybeReload);
+  })();
+</script>
+{% endif %}
+{% endblock %}

@@ -348,3 +348,63 @@ def openf1_check(round_number, season):
         except (OpenF1Unavailable, FallbackSkipped) as exc:
             click.echo(f"\n{s.session_type.value}: skipped — {exc}")
     db.session.rollback()
+
+
+@click.command("backfill-quali-times")
+@click.option("--season", type=int, default=None, help="Defaults to F1_SEASON.")
+@click.option("--dry-run", is_flag=True, help="Report what would change; write nothing.")
+@with_appcontext
+def backfill_quali_times(season, dry_run):
+    """Fill session_results.q1/q2/q3_time_ms on past qualifying sessions.
+
+    Re-fetches each round's qualifying from Jolpica and writes only the
+    three segment times, matched by car number. Positions, drivers, pole
+    times and scores are left alone, so nothing is re-scored. Idempotent.
+    """
+    from app.models.result import SessionResult
+    from app.models.round import Session
+
+    season = season or current_app.config["F1_SEASON"]
+    client = build_default_client(current_app.config)
+    sessions = (
+        db.session.query(Session)
+        .join(Round, Round.id == Session.round_id)
+        .filter(Round.season == season, Session.session_type == SessionType.QUALIFYING)
+        .order_by(Round.round_number.asc())
+        .all()
+    )
+    updated_rounds = 0
+    for s in sessions:
+        rows = db.session.query(SessionResult).filter_by(session_id=s.id).all()
+        if not rows:
+            continue
+        rn = s.round.round_number
+        try:
+            entries = client.get_qualifying_results(season, rn)
+        except JolpicaNotFoundError:
+            click.echo(f"  round {rn}: no Jolpica qualifying, skipped")
+            continue
+        except JolpicaError as exc:
+            click.echo(f"  round {rn}: fetch failed: {exc}", err=True)
+            continue
+        by_car = {e.car_number: e for e in entries}
+        changed = unmatched = 0
+        for r in rows:
+            e = by_car.get(r.car_number)
+            if e is None:
+                unmatched += 1
+                continue
+            new = (e.q1_ms, e.q2_ms, e.q3_ms)
+            if (r.q1_time_ms, r.q2_time_ms, r.q3_time_ms) != new:
+                r.q1_time_ms, r.q2_time_ms, r.q3_time_ms = new
+                changed += 1
+        note = f", {unmatched} car(s) not in Jolpica's result" if unmatched else ""
+        click.echo(f"  round {rn}: {changed} of {len(rows)} row(s) updated{note}")
+        if changed:
+            updated_rounds += 1
+        if dry_run:
+            db.session.rollback()
+        else:
+            db.session.commit()
+    verb = "would update" if dry_run else "updated"
+    click.echo(f"\nDone. {verb} times on {updated_rounds} round(s).")

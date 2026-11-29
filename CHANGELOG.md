@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 ### Added
+- Classification page (`/round/<season>/<round>/classification`): the full result of each session as the app is currently scoring it, provisional data included. Tabs for Qualifying and Race, plus Sprint on sprint weekends. Qualifying is grouped into Q3/Q2/Q1, each driver showing the time from their bracket; the race shows the winner's time, gaps, laps down, DNF/DNS/DSQ and FL. Reached from the Qualifying, Race and Sprint card titles on the round page (`›`); the back link returns to whichever round, yours or a friend's, it came from. Stand-in and pending-fastest-lap footnotes as on the round page.
+- `session_results.q1_time_ms`, `q2_time_ms` and `q3_time_ms`, stored from Jolpica and the OpenF1 fallback. `flask backfill-quali-times [--dry-run]` fills them for past rounds without re-scoring.
 - OpenF1 fallback for qualifying and the race. From 30 min after a session's scheduled end (`OPENF1_FALLBACK_DELAY_MINUTES`, when OpenF1's free tier reopens), a session Jolpica has nothing for is taken from OpenF1: qualifying positions and times, or race positions, statuses, grid and pit stops (fastest lap is left to Jolpica and withheld meanwhile). When Jolpica has results but no pole time, grid or pit stops, just that piece comes from OpenF1. Any OpenF1 data marks the session `results_source = openf1` and keeps it provisional until Jolpica supplies it, which always overwrites. Car numbers map through the round's lineup; a stand-in is matched by acronym and takes a team-mate's team; anything unresolvable skips the fallback for that poll. `OPENF1_FALLBACK_ENABLED=false` turns it off.
 - `flask openf1-check <round>` prints what the fallback would ingest for a round, without writing.
 - Admin round page shows each session's data source.

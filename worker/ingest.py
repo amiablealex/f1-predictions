@@ -459,6 +459,9 @@ def ingest_qualifying_results(
             is_classified=True,
             is_fastest_lap=False,
             best_qualifying_time_ms=entry.best_time_ms,
+            q1_time_ms=entry.q1_ms,
+            q2_time_ms=entry.q2_ms,
+            q3_time_ms=entry.q3_ms,
         )
         db.add(sr)
         if entry.position == 1 and entry.best_time_ms is not None:

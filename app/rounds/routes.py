@@ -6,6 +6,7 @@ Read-only views of rounds:
   - /round/current                        redirect to current round detail
   - /round/<season>/<round>               round detail (yours)
   - /round/<season>/<round>/u/<username>  round detail (a friend's, locked only)
+  - /round/<season>/<round>/classification  full session results (anyone)
 
 Friend variants enforce two preconditions: the viewer and friend share at
 least one league, and the round (or rounds) must be locked. Friend lists
@@ -23,7 +24,7 @@ from sqlalchemy.orm import selectinload
 
 from app.extensions import db
 from app.models.prediction import PredictionScore
-from app.models.round import Round, RoundState, SessionStatus
+from app.models.round import Round, RoundState, SessionStatus, SessionType
 from app.models.user import User
 from app.utils import (
     get_current_round,
@@ -244,6 +245,77 @@ def view(season: int, round_number: int):
         friend_username=None,
         auto_refresh=_results_incoming(state),
         title=rd.display_label,
+    )
+
+
+_TAB_SESSIONS = {
+    "sprint": SessionType.SPRINT_RACE,
+    "quali": SessionType.QUALIFYING,
+    "race": SessionType.RACE,
+}
+
+
+@rounds_bp.route("/round/<int:season>/<int:round_number>/classification")
+@login_required
+def classification(season: int, round_number: int):
+    """Full result of one session, as the scoring engine currently sees it.
+
+    Not user-specific. `s` picks the tab (sprint/quali/race; defaults to the
+    latest session with results). `u` is the friend whose round the viewer
+    came from, so the back link returns there.
+    """
+    from flask import request
+    from app import classification as cls
+    from app.models.result import SessionResult
+    from app.models.round import Session
+
+    rd = get_round_by_number(season, round_number)
+    if rd is None:
+        abort(404)
+    sessions = {
+        s.session_type: s for s in db.session.query(Session)
+        .options(selectinload(Session.results).joinedload(SessionResult.actual_driver))
+        .filter(Session.round_id == rd.id)
+        .all()
+    }
+    tabs = (["sprint"] if rd.has_sprint else []) + ["quali", "race"]
+    tab = request.args.get("s")
+    if tab not in tabs:
+        with_results = [t for t in tabs
+                        if sessions.get(_TAB_SESSIONS[t]) and sessions[_TAB_SESSIONS[t]].results]
+        tab = with_results[-1] if with_results else "quali"
+    session = sessions.get(_TAB_SESSIONS[tab])
+
+    friend = None
+    u = request.args.get("u")
+    if u and u != current_user.username and rd.predictions_locked:
+        f = db.session.query(User).filter_by(username=u).one_or_none()
+        if f is not None and _users_share_a_league(current_user.id, f.id):
+            friend = f
+    if friend:
+        back_url = url_for("rounds.view_friend", season=season, round_number=round_number,
+                           username=friend.username)
+        back_label = f"{friend.username}'s picks"
+    else:
+        back_url = url_for("rounds.view", season=season, round_number=round_number)
+        back_label = "Your picks"
+
+    results = [*session.results] if session else []
+    prev_rd, next_rd = get_neighbour_rounds(rd, locked_only=True)
+    return render_template(
+        "rounds/classification.html",
+        rd=rd,
+        tabs=tabs,
+        tab=tab,
+        session=session,
+        view=cls.build(tab, results, [*rd.round_drivers]),
+        back_url=back_url,
+        back_label=back_label,
+        friend_username=friend.username if friend else None,
+        prev_round=prev_rd,
+        next_round=next_rd,
+        auto_refresh=session is not None and session.status in _RESULTS_INCOMING,
+        title=f"{rd.display_label} · classification",
     )
 
 

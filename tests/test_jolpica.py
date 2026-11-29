@@ -273,6 +273,9 @@ def test_get_qualifying_results_picks_best_of_q1q2q3():
     assert results[0].best_time_ms == 83_456    # Q3
     assert results[1].best_time_ms == 83_500
     assert results[2].best_time_ms == 85_300    # only Q1 set
+    # Segment times kept for the classification page
+    assert (results[0].q1_ms, results[0].q2_ms, results[0].q3_ms) == (84_000, 83_500, 83_456)
+    assert (results[2].q1_ms, results[2].q2_ms, results[2].q3_ms) == (85_300, None, None)
 
 
 # =============================================================================

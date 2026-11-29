@@ -47,6 +47,12 @@ class SessionResult(db.Model):
 
     # For qualifying: the best of Q1/Q2/Q3 in milliseconds. Null otherwise.
     best_qualifying_time_ms: Mapped[int | None] = mapped_column(Integer)
+    # For qualifying: each segment's time, null where not set or not run.
+    # The classification page shows the time from the driver's bracket
+    # (Q3 for P1–10 etc.); scoring keeps using best_qualifying_time_ms.
+    q1_time_ms: Mapped[int | None] = mapped_column(Integer)
+    q2_time_ms: Mapped[int | None] = mapped_column(Integer)
+    q3_time_ms: Mapped[int | None] = mapped_column(Integer)
 
     # For races (and sprint races): the starting grid position. Pit lane
     # starts come through as 0; nullable for old rows ingested before this

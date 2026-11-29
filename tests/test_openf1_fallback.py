@@ -207,6 +207,9 @@ def test_quali_taken_from_openf1_when_jolpica_has_nothing(app, db, make_user, cl
     assert len(rows) == 22
     assert rows[12].position == 1
     assert rows[87].position == 22          # OpenF1 gave no position
+    # Segment times from `duration`; car 81 was quicker in Q2 than Q3
+    assert (rows[81].q2_time_ms, rows[81].q3_time_ms) == (94_763, 94_899)
+    assert (rows[16].q1_time_ms, rows[16].q2_time_ms, rows[16].q3_time_ms) == (95_040, 95_197, None)
     scores = _scores(rid, user.id)
     assert scores[(PredictionType.QUALI_TOP3, 1)] > 0
     assert (PredictionType.POLE_TIME, None) in scores   # nothing withheld

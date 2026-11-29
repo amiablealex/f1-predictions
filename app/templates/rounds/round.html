@@ -26,6 +26,13 @@
   {%- endif -%}
 {%- endmacro %}
 
+{# Card title linking to the session's full classification (locked rounds) #}
+{% macro phase_title(label, tab) -%}
+  {%- if state.is_locked -%}
+    <a class="heading-link" href="{{ url_for('rounds.classification', season=rd.season, round_number=rd.round_number, s=tab, u=friend_username) }}">{{ label }} <span class="muted">›</span></a>
+  {%- else -%}{{ label }}{%- endif -%}
+{%- endmacro %}
+
 {% macro phase_score_pill(points) %}
   {% if points is not none %}
     <span class="total-score-pill total-score-pill--phase">{{ points }}<span class="unit">pts</span></span>
@@ -95,7 +102,7 @@
 {% if rd.weekend_type.value == 'sprint' %}
 <section class="card">
   <div class="row row--space">
-    <h3>Sprint Race</h3>
+    <h3>{{ phase_title('Sprint Race', 'sprint') }}</h3>
     {% set sr = sessions.get(SESSION_SPRINT_RACE) %}
     <div class="row">
       {% if not (sr and sr.status.value == 'completed') %}
@@ -133,7 +140,7 @@
 {# ---- Qualifying phase ---- #}
 <section class="card">
   <div class="row row--space">
-    <h3>Qualifying</h3>
+    <h3>{{ phase_title('Qualifying', 'quali') }}</h3>
     {% set quali = sessions.get(SESSION_QUALI) %}
     <div class="row">
       {% if not (quali and quali.status.value == 'completed') %}
@@ -230,7 +237,7 @@
 {# ---- Race phase ---- #}
 <section class="card">
   <div class="row row--space">
-    <h3>Race</h3>
+    <h3>{{ phase_title('Race', 'race') }}</h3>
     {% set race = sessions.get(SESSION_RACE) %}
     <div class="row">
       {% if not (race and race.status.value == 'completed') %}
