@@ -1,0 +1,65 @@
+{# Post-quali mode: sprint and qualifying picks shown read-only. #}
+{% macro pick(field) -%}
+  {%- set v = existing.get(field) -%}
+  {%- if v is none or v == '' -%}—{%- else -%}{{ choice_labels.get(v|int, '—') }}{%- endif -%}
+{%- endmacro %}
+
+{% if is_sprint %}
+<section class="card">
+  <div class="row row--space">
+    <h3>Sprint Race</h3>
+    <span class="pill pill--status-completed">Locked</span>
+  </div>
+  <div class="phase-grid">
+    {% for pos in [1, 2, 3] %}
+      <div class="pred-row">
+        <div class="pred-row__label small muted">P{{ pos }}</div>
+        <div class="pred-row__predicted">{{ pick("sprint_top3_" ~ pos) }}</div>
+        <div></div><div></div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="card">
+  <div class="row row--space">
+    <h3>Qualifying</h3>
+    <span class="pill pill--status-completed">Locked</span>
+  </div>
+  <div class="phase-grid">
+    <div class="pred-row">
+      <div class="pred-row__label small muted">Pole time</div>
+      <div class="pred-row__predicted tabular">{{ existing.get('pole_time') or '—' }}</div>
+      <div></div><div></div>
+    </div>
+    {% for pos in [1, 2, 3] %}
+      <div class="pred-row">
+        <div class="pred-row__label small muted">P{{ pos }}</div>
+        <div class="pred-row__predicted">{{ pick("quali_top3_" ~ pos) }}</div>
+        <div></div><div></div>
+      </div>
+    {% endfor %}
+    {% if random_driver %}
+      <div class="pred-row">
+        <div class="pred-row__label small muted">{{ random_driver.expected_driver.code }} qualifies</div>
+        <div class="pred-row__predicted tabular">{{ ('P' ~ existing.get('quali_random_driver')) if existing.get('quali_random_driver') else '—' }}</div>
+        <div></div><div></div>
+      </div>
+    {% endif %}
+    {% if qh2h_a and qh2h_b %}
+      <div class="pred-row">
+        <div class="pred-row__label small muted">{{ qh2h_a.expected_driver.code }} vs {{ qh2h_b.expected_driver.code }}</div>
+        <div class="pred-row__predicted">{{ pick("qh2h") }}</div>
+        <div></div><div></div>
+      </div>
+    {% endif %}
+    {% if quali_nth_position %}
+      <div class="pred-row">
+        <div class="pred-row__label small muted">P{{ quali_nth_position }}</div>
+        <div class="pred-row__predicted">{{ pick("qnth") }}</div>
+        <div></div><div></div>
+      </div>
+    {% endif %}
+  </div>
+</section>

@@ -82,6 +82,28 @@
 </section>
 {% endif %}
 
+{% if chip_plays %}
+<section class="card">
+  <h3>Chips</h3>
+  {% for p in chip_plays %}
+    <div class="admin-user-row">
+      <div class="admin-user-row__main">
+        <div class="admin-user-row__name">{{ p.user.username }}</div>
+        <div class="xs muted">{{ chip_names[p.chip] }}{% if chip_detail[p.id] %} · {{ chip_detail[p.id] }}{% endif %}</div>
+      </div>
+      <div class="admin-user-row__actions">
+        <form method="post" action="{{ url_for('admin.round_chip_refund', round_id=rd.id, play_id=p.id) }}" style="margin:0;"
+              onsubmit="return confirm('Refund {{ p.user.username }}\'s chip and re-score?');">
+          {{ bare_csrf.hidden_tag() }}
+          <button type="submit" class="btn btn--small btn--secondary">Refund</button>
+        </form>
+      </div>
+    </div>
+  {% endfor %}
+  <p class="xs muted" style="margin:var(--space-2) 0 0;">Refund for a cancelled race: the chip goes back and the round is re-scored.</p>
+</section>
+{% endif %}
+
 <section class="card">
   <h3>Lineup</h3>
   {% if lineup.editable %}

@@ -49,6 +49,7 @@ class RoundListEntry:
     status_label: str
     status_class: str
     points: int | None  # None means "not yet scored" (don't show 0)
+    chip: str | None = None   # css key ('double'|'triple'|'pq') if a chip was played
 
 
 def _build_list_rows(season: int, user_id: int) -> list[RoundListEntry]:
@@ -78,6 +79,9 @@ def _build_list_rows(season: int, user_id: int) -> list[RoundListEntry]:
         .all()
     )
 
+    from app import chips
+    plays = chips.plays_for_rounds(round_ids, [user_id])
+
     out: list[RoundListEntry] = []
     for r in rounds:
         label, css = round_status_summary(r)
@@ -90,6 +94,7 @@ def _build_list_rows(season: int, user_id: int) -> list[RoundListEntry]:
             status_label=label,
             status_class=css,
             points=points,
+            chip=chips.CSS[plays[(user_id, r.id)].chip] if (user_id, r.id) in plays else None,
         ))
     return out
 
@@ -130,6 +135,7 @@ class ChartBar:
     points: int | None      # None: not scored yet, or sat out
     height: float           # % of chart height
     kind: str               # 'scored' | 'missed' | 'future'
+    chip: str | None = None # css key of the chip played that round
 
 
 def _season_chart(season: int, user_id: int) -> dict | None:
@@ -155,11 +161,16 @@ def _season_chart(season: int, user_id: int) -> dict | None:
     }
     scale = max(25, -(-max(mine.values(), default=0) // 25) * 25)   # next multiple of 25
 
+    from app import chips
+    plays = chips.plays_for_rounds([*scored_ids], [user_id])   # `list` is a view here
+
     bars = []
     for r in rounds:
         pts = mine.get(r.id)
         kind = "future" if r.id not in scored_ids else ("missed" if pts is None else "scored")
-        bars.append(ChartBar(round=r, points=pts, height=round(100 * (pts or 0) / scale, 1), kind=kind))
+        play = plays.get((user_id, r.id))
+        bars.append(ChartBar(round=r, points=pts, height=round(100 * (pts or 0) / scale, 1), kind=kind,
+                             chip=chips.CSS[play.chip] if play else None))
 
     total = sum(mine.values())
     return {

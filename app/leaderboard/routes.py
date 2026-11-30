@@ -111,9 +111,20 @@ def _render_board(
     open_round = _open_round() if league else None
     submitted_ids = _submitted_ids(open_round.id, member_ids) if open_round else set()
 
+    # Chips played on the last scored round, as css keys. Private leagues
+    # only: the global board never shows picks or chips.
+    last_chips: dict[int, str] = {}
+    if league is not None and last_scored is not None:
+        from app import chips
+        last_chips = {
+            uid: chips.CSS[p.chip] for uid, p in chips.plays_for_round(last_scored.id).items()
+            if uid in members_by_id
+        }
+
     return render_template(
         "leaderboard/view.html",
         league=league,
+        last_chips=last_chips,
         open_round=open_round,
         submitted_ids=submitted_ids,
         member_count=len(member_ids),
@@ -216,13 +227,28 @@ def _provisional_note() -> str | None:
     return f"Includes provisional points from {label}. These may change."
 
 
+def _season() -> int:
+    return current_app.config["F1_SEASON"]
+
+
+def _season_scores(*cols):
+    """PredictionScore query limited to the current season's rounds. Every
+    board aggregate goes through this so a new season starts from zero."""
+    return (
+        db.session.query(*cols)
+        .join(Round, Round.id == PredictionScore.round_id)
+        .filter(Round.season == _season())
+    )
+
+
 def _most_recent_scored_round() -> Round | None:
-    """The round with the highest round_number that has at least one
-    PredictionScore row. Used as the anchor for the leaderboard's
-    'Last' column."""
+    """The current season's round with the highest round_number that has
+    at least one PredictionScore row. Used as the anchor for the
+    leaderboard's 'Last' column."""
     return (
         db.session.query(Round)
         .join(PredictionScore, PredictionScore.round_id == Round.id)
+        .filter(Round.season == _season())
         .order_by(Round.round_number.desc())
         .first()
     )
@@ -239,7 +265,7 @@ def _build_total_rows(
         return []
 
     totals = dict(
-        db.session.query(
+        _season_scores(
             PredictionScore.user_id, func.coalesce(func.sum(PredictionScore.points), 0),
         )
         .filter(PredictionScore.user_id.in_(member_ids))
@@ -248,7 +274,7 @@ def _build_total_rows(
     )
 
     part_counts = dict(
-        db.session.query(
+        _season_scores(
             PredictionScore.user_id,
             func.count(func.distinct(PredictionScore.round_id)),
         )
@@ -298,7 +324,7 @@ def _build_h2h_rows(
         return []
 
     rows = (
-        db.session.query(
+        _season_scores(
             PredictionScore.round_id,
             PredictionScore.user_id,
             func.coalesce(func.sum(PredictionScore.points), 0),
@@ -355,7 +381,7 @@ def _build_heatmap(members_by_id: dict[int, User]) -> dict:
 
     completed = (
         db.session.query(Round)
-        .filter(Round.state == RoundState.COMPLETED)
+        .filter(Round.season == _season(), Round.state == RoundState.COMPLETED)
         .order_by(Round.round_number.asc())
         .all()
     )
@@ -392,6 +418,9 @@ def _build_heatmap(members_by_id: dict[int, User]) -> dict:
         key=lambda u: (-totals.get(u.id, 0), u.username.lower()),
     )
 
+    from app.chips import CSS as chip_css, plays_for_rounds
+    plays = plays_for_rounds(round_ids, member_ids)
+
     users = []
     rank = 0
     last_total: int | None = None
@@ -401,15 +430,19 @@ def _build_heatmap(members_by_id: dict[int, User]) -> dict:
             rank += 1
             last_total = u_total
         cells = []
+        cell_chips = []
         for rid in round_ids:
             c = cell.get((u.id, rid))
             cells.append(None if c is None or c[1] == 0 else c[0])
+            play = plays.get((u.id, rid))
+            cell_chips.append(chip_css[play.chip] if play else None)
         users.append({
             "user_id": u.id,
             "rank": rank,
             "username": u.username,
             "is_self": u.id == current_user.id,
             "cells": cells,
+            "chips": cell_chips,
         })
 
     counts = Counter(u["rank"] for u in users)
@@ -485,14 +518,14 @@ def user_standings(viewer: User) -> list[Standing]:
     over the same members, so nothing is stored and joiners can't move you.
     """
     totals: dict[int, int] = {
-        uid: int(pts) for uid, pts in db.session.query(
+        uid: int(pts) for uid, pts in _season_scores(
             PredictionScore.user_id, func.coalesce(func.sum(PredictionScore.points), 0),
         ).group_by(PredictionScore.user_id).all()
     }
     last_scored = _most_recent_scored_round()
     previous: dict[int, int] | None = None
     if last_scored is not None:
-        has_earlier = db.session.query(PredictionScore.id).filter(
+        has_earlier = _season_scores(PredictionScore.id).filter(
             PredictionScore.round_id != last_scored.id,
         ).first() is not None
         if has_earlier:

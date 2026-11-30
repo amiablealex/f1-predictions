@@ -1,4 +1,10 @@
 {% extends "base.html" %}
+{% macro last_val(row) -%}
+  {%- set ch = last_chips.get(row.user_id) -%}
+  {%- if ch -%}<span class="lb-chip"><span class="chip-ring chip-ring--sm chip--{{ ch }}" role="img" aria-label="{{ CHIP_NAMES[ch] }}">{{ CHIP_LETTERS[ch] }}</span>{{ row.last_score }}</span>
+  {%- else -%}{{ row.last_score }}{%- endif -%}
+{%- endmacro %}
+
 {% block content %}
 <a class="back-link" href="{{ url_for('leagues.index') }}">‹ Leagues</a>
 <div class="page-head">
@@ -84,8 +90,9 @@
                     <td class="heatmap__cell heatmap__cell--empty"
                         title="{{ u.username }} · R{{ rnd.round_number }}: no entry">—</td>
                   {% else %}
-                    <td class="heatmap__cell heatmap__cell--{{ c | heatmap_band }}"
-                        title="{{ u.username }} · R{{ rnd.round_number }}: {{ c }}">{{ c }}</td>
+                    {% set ch = u.chips[loop.index0] %}
+                    <td class="heatmap__cell heatmap__cell--{{ c | heatmap_band }}{% if ch %} has-chip chip--{{ ch }}{% endif %}"
+                        title="{{ u.username }} · R{{ rnd.round_number }}: {{ c }}{% if ch %} · {{ CHIP_NAMES[ch] }}{% endif %}">{{ c }}</td>
                   {% endif %}
                 {% endfor %}
               </tr>
@@ -112,7 +119,7 @@
       <div></div>
       <div class="leaderboard-row__cols small muted">
         {% if last_scored %}
-          <span class="lb-col lb-col--last" title="Last round's score">R{{ last_scored.round_number }}</span>
+          <span class="lb-col lb-col--last{% if last_chips %} has-chip{% endif %}" title="Last round's score">R{{ last_scored.round_number }}</span>
         {% endif %}
         <span class="lb-col lb-col--total{% if view_kind != 'total' %} lb-col--narrow{% endif %}">{% if view_kind == 'total' %}Total (pprp){% else %}Total{% endif %}</span>
       </div>
@@ -139,15 +146,15 @@
               <a href="{{ url_for('rounds.view',
                                   season=last_scored.season,
                                   round_number=last_scored.round_number) }}"
-                 class="tabular lb-col lb-col--last leaderboard-row__last leaderboard-row__last-link">{{ row.last_score }}</a>
+                 class="tabular lb-col lb-col--last leaderboard-row__last leaderboard-row__last-link{% if last_chips %} has-chip{% endif %}">{{ last_val(row) }}</a>
             {% elif row.user_id in linkable_ids %}
               <a href="{{ url_for('rounds.view_friend',
                                   season=last_scored.season,
                                   round_number=last_scored.round_number,
                                   username=row.username) }}"
-                 class="tabular lb-col lb-col--last leaderboard-row__last leaderboard-row__last-link">{{ row.last_score }}</a>
+                 class="tabular lb-col lb-col--last leaderboard-row__last leaderboard-row__last-link{% if last_chips %} has-chip{% endif %}">{{ last_val(row) }}</a>
             {% else %}
-              <span class="tabular lb-col lb-col--last leaderboard-row__last leaderboard-row__last-link">{{ row.last_score }}</span>
+              <span class="tabular lb-col lb-col--last leaderboard-row__last leaderboard-row__last-link{% if last_chips %} has-chip{% endif %}">{{ last_val(row) }}</span>
             {% endif %}
           {% endif %}
           <span class="tabular lb-col lb-col--total{% if view_kind != 'total' %} lb-col--narrow{% endif %}">

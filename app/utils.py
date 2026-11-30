@@ -534,6 +534,9 @@ def load_round_state(round_id: int, user_id: int) -> RoundUserState:
 
     avg, highest = round_average_and_highest(round_id)
 
+    from app import chips
+    play = chips.play_for(user_id, round_id)
+
     return RoundUserState(
         round_obj=rd,
         is_locked=rd.predictions_locked,
@@ -565,6 +568,12 @@ def load_round_state(round_id: int, user_id: int) -> RoundUserState:
         total_points=total_points,
         average_total_points=avg,
         highest_total_points=highest,
+        chip=play,
+        chip_css=chips.CSS[play.chip] if play else "",
+        chip_letter=chips.LETTERS[play.chip] if play else "",
+        chip_name=chips.NAMES[play.chip] if play else "",
+        chip_detail=chips.detail(play, rd) if play else "",
+        pq_open=chips.post_quali_open(play, rd),
     )
 
 
@@ -648,6 +657,13 @@ class RoundUserState:
     # "TSU for LAW (RB F1 Team)" — every seat driven by a stand-in in any
     # scored session, for the footnote.
     substitutions: list[str] = field(default_factory=list)
+    # The user's chip on this round (ChipPlay or None) and its display bits.
+    chip: object = None
+    chip_css: str = ""
+    chip_letter: str = ""
+    chip_name: str = ""
+    chip_detail: str = ""
+    pq_open: bool = False
 
 
 def _substitution_notes(
@@ -723,7 +739,7 @@ _POINTS_BUCKETS: dict[str, list[tuple[int, str]]] = {
     "quali_random_driver": [(5, "p10"), (2, "p5"), (1, "p2"), (0, "p0")],
     "quali_h2h":           [(5, "p10"), (0, "p0")],
     "quali_nth":           [(5, "p10"), (2, "p5"), (1, "p2"), (0, "p0")],
-    "pole_time":           [(10, "p10"), (5, "p5"), (0, "p0")],
+    "pole_time":           [(25, "p25"), (10, "p10"), (5, "p5"), (0, "p0")],
     "fastest_lap":         [(10, "p10"), (0, "p0")],
     "dnf_count":           [(10, "p10"), (5, "p5"), (0, "p0")],
     "places_gained":       [(5, "p10"), (1, "p5"), (0, "p0")],
@@ -735,15 +751,20 @@ _POINTS_BUCKETS: dict[str, list[tuple[int, str]]] = {
 _CATEGORIES_WITH_NEGATIVE = {"quali_top3", "quali_random_driver", "quali_nth", "places_gained"}
 
 
-def points_class(points: int | None, category: str = "generic") -> str:
+def points_class(points: int | None, category: str = "generic", multiplier: int = 1) -> str:
     """CSS pill modifier for a points value within a category.
 
     Same point value renders different colours depending on category — e.g.
     +5 is "exact" (green) for sprint top 3 but "off-by-1" (yellow) for DNF
     count. Returns empty string for None to keep template branches simple.
+
+    A chip-boosted row is coloured by its base result (points / multiplier):
+    a doubled one-off race slot shows +10 in the one-off colour, not as a hit.
     """
     if points is None:
         return ""
+    if multiplier and multiplier > 1:
+        points = points // multiplier
     cat = str(category)
     buckets = _POINTS_BUCKETS.get(cat, _POINTS_BUCKETS["generic"])
     for threshold, suffix in buckets:

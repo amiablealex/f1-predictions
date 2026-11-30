@@ -204,9 +204,13 @@ def round_detail(round_id: int):
         and s.status in (SessionStatus.PROVISIONAL, SessionStatus.COMPLETED)
     }
     quali = next((s for s in rd.sessions if s.session_type == SessionType.QUALIFYING), None)
+    from app import chips
+    chip_plays = sorted(chips.plays_for_round(rd.id).values(), key=lambda p: p.user.username.lower())
     return render_template(
         "admin/round.html",
         rd=rd, quali=quali, missing=missing,
+        chip_plays=chip_plays, chip_names=chips.NAMES,
+        chip_detail={p.id: chips.detail(p, rd) for p in chip_plays},
         lineup=_lineup_view(rd),
         bare_csrf=FlaskForm(), title=f"Admin · R{rd.round_number}",
     )
@@ -404,6 +408,31 @@ def round_rescore(round_id: int):
         f"Re-scored phases: {', '.join(triggered) or 'none (nothing with results yet)'}.",
         "success",
     )
+    return _back(round_id)
+
+
+@admin_bp.route("/round/<int:round_id>/chip/<int:play_id>/refund", methods=["POST"])
+@login_required
+@admin_required
+def round_chip_refund(round_id: int, play_id: int):
+    """Give a chip back (e.g. the race was cancelled): delete the play and
+    re-score the round's scored phases so the multiplier comes off."""
+    from app.models.chip import ChipPlay
+    if not FlaskForm().validate_on_submit():
+        abort(400)
+    rd = _round_or_404(round_id)
+    play = db.session.get(ChipPlay, play_id)
+    if play is None or play.round_id != rd.id:
+        abort(404)
+    who = play.user.username
+    db.session.delete(play)
+    db.session.commit()
+    for s in rd.sessions:
+        if s.status in (SessionStatus.COMPLETED, SessionStatus.PROVISIONAL):
+            phase = session_triggers_phase(s.session_type)
+            if phase is not None:
+                phase_scoring_job(current_app, rd.id, phase)
+    flash(f"Refunded {who}'s chip and re-scored.", "success")
     return _back(round_id)
 
 

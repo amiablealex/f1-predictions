@@ -803,6 +803,9 @@ def _phase_scoring_inner(round_id: int, phase: ScoringPhase) -> None:
     phase_session = sessions_by_type.get(_PHASE_SESSION_TYPE[phase])
     withheld = withheld_for_session(phase_session)
 
+    from app.chips import plays_for_round
+    chip_plays = plays_for_round(round_id)
+
     all_score_rows = []
     for user_id in user_ids:
         user_preds = _load_user_predictions(user_id, round_id)
@@ -817,6 +820,7 @@ def _phase_scoring_inner(round_id: int, phase: ScoringPhase) -> None:
             round_obj=round_obj,
             special_outcomes_by_key=special_outcomes_by_key,
             withheld=withheld,
+            chip=chip_plays.get(user_id),
         )
         all_score_rows.extend(rows)
 

@@ -76,11 +76,11 @@
 {% endmacro %}
 
 
-{% macro points_pill(points, category="generic") %}
+{% macro points_pill(points, category="generic", multiplier=1) %}
   {% if points is none %}
     <span class="pill pill--p0 muted">—</span>
   {% else %}
-    <span class="{{ points|points_class(category) }}">{% if points > 0 %}+{% endif %}{{ points }}</span>
+    <span class="{{ points|points_class(category, multiplier) }}">{% if points > 0 %}+{% endif %}{{ points }}</span>
   {% endif %}
 {% endmacro %}
 

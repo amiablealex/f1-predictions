@@ -109,6 +109,12 @@ class Config:
     # Season + scheduler
     # -------------------------------------------------------------------------
     F1_SEASON = _env_int("F1_SEASON", 2026)
+
+    # Chips: enabled from this season on. One of each chip per half-season;
+    # the first half ends after CHIPS_SPLIT_ROUND. Set explicitly per season
+    # so a cancelled race can't move the split.
+    CHIPS_FROM_SEASON = _env_int("CHIPS_FROM_SEASON", 2027)
+    CHIPS_SPLIT_ROUND = _env_int("CHIPS_SPLIT_ROUND", 12)
     TIMEZONE = ZoneInfo(os.environ.get("SCHEDULER_TIMEZONE", "Europe/London"))
 
     # How long before the first scoring event predictions lock.
@@ -162,6 +168,7 @@ class Config:
         # Pole lap time (qualifying) — proximity buckets, awarded once
         # The list is ordered most-precise first; the first matching bucket wins.
         "pole_time_buckets": [
+            {"within_seconds": 0.01, "points": 25},
             {"within_seconds": 0.2, "points": 10},
             {"within_seconds": 1.0, "points": 5},
         ],
@@ -213,6 +220,11 @@ class Config:
         "points_2":  "#5d7088",         # soft slate blue
         "points_0":  "#9c968a",         # dim grey
         "points_neg": "#a85a4d",         # muted brick red
+        "points_25": "#7851a9",          # royal purple: pole bullseye only
+        # Chips (2027+): one colour each, shown on rings, ×N marks and bars
+        "chip_double": "#2f5bb7",        # cobalt
+        "chip_triple": "#b03c72",        # rose
+        "chip_pq": "#c9611e",            # orange
         # Status indicators
         "status_upcoming": "#6f6a5e",
         "status_in_progress": "#b8862c",

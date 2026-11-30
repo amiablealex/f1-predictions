@@ -290,7 +290,17 @@ class TestScorePoleTime:
         self.cfg = make_config()
         self.actual_ms = 83_456
 
-    def test_within_inner_bucket_awards_max(self):
+    def test_exact_is_bullseye(self):
+        assert score_pole_time(self.actual_ms, self.actual_ms, self.cfg) == 25
+
+    def test_bullseye_boundary_is_inclusive(self):
+        assert score_pole_time(self.actual_ms + 10, self.actual_ms, self.cfg) == 25
+        assert score_pole_time(self.actual_ms - 10, self.actual_ms, self.cfg) == 25
+
+    def test_just_outside_bullseye_awards_inner(self):
+        assert score_pole_time(self.actual_ms + 11, self.actual_ms, self.cfg) == 10
+
+    def test_within_inner_bucket_awards_inner(self):
         pts = score_pole_time(self.actual_ms + 100, self.actual_ms, self.cfg)
         assert pts == 10
 
@@ -627,7 +637,7 @@ def test_quali_phase_perfect_top3_and_pole():
     top3_total = sum(s.points for s in scores if s.kind == PredictionType.QUALI_TOP3)
     assert top3_total == 5 + 5 + 5
     pole = next(s for s in scores if s.kind == PredictionType.POLE_TIME)
-    assert pole.points == 10
+    assert pole.points == 25   # exact = bullseye
     rqd = next(s for s in scores if s.kind == PredictionType.QUALI_RANDOM_DRIVER)
     assert rqd.points == 0   # neither prediction nor driver set
     h2h = next(s for s in scores if s.kind == PredictionType.QUALI_HEAD_TO_HEAD)

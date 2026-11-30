@@ -177,6 +177,12 @@ def _register_jinja_helpers(app: Flask) -> None:
     from app.models.prediction import PredictionType
     from app.models.round import SessionType
     from app.specials import SPECIALS_BY_KEY
+    # Chip display names/letters keyed by css key ('double'|'triple'|'pq').
+    from app.chips import CHIPS, CSS as CHIP_CSS, LETTERS as CHIP_LETTERS_BY_CHIP, NAMES as CHIP_NAMES_BY_CHIP
+    app.jinja_env.globals.update(
+        CHIP_NAMES={CHIP_CSS[c]: CHIP_NAMES_BY_CHIP[c] for c in CHIPS},
+        CHIP_LETTERS={CHIP_CSS[c]: CHIP_LETTERS_BY_CHIP[c] for c in CHIPS},
+    )
     app.jinja_env.globals.update(
         SESSION_QUALI=SessionType.QUALIFYING,
         SESSION_RACE=SessionType.RACE,

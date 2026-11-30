@@ -14,7 +14,7 @@ from __future__ import annotations
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, SmallInteger, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.extensions import db
@@ -328,6 +328,9 @@ class PredictionScore(db.Model):
         ForeignKey("contribution_definitions.id", ondelete="CASCADE"),
     )
     points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Chip multiplier already applied to `points` (1 = no chip). Views use
+    # it to show ×N and to colour the pill by the base result.
+    multiplier: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=1, server_default=text("1"))
     scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     user = relationship("User")

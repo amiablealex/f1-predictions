@@ -2,20 +2,6 @@
 {% from "_macros.html" import round_header, driver_select %}
 
 {% block content %}
-<style>
-  .tz-note {
-    text-align: right;
-    margin-top: -0.25rem;      /* pull up slightly toward the deadline line */
-    margin-bottom: var(--space-3);
-    padding-right: var(--space-1);  /* nudge off the right edge, aligning with pills */
-    font-style: italic;
-    opacity: 0.75;
-  }
-.deadline-emphasis {
-    color: var(--c-accent);
-    font-weight: 600;
-  }
-</style>
 {{ round_header(round_obj) }}
 
 {% if active_round %}
@@ -26,18 +12,29 @@
   </div>
 {% endif %}
 
-<p class="muted small">
-  Locks <strong class="deadline-emphasis">{{ round_obj.predictions_deadline|local_time }}</strong>
-  <span data-countdown="{{ round_obj.predictions_deadline.isoformat() }}"
-        class="countdown"></span>
-  · Whatever's saved at that point is what gets scored.
-</p>
-
-<p class="tz-note xs muted">Times shown in UK time (BST/GMT)</p>
-
-<form method="post" action="{{ url_for('predictions.submit') }}" class="form predictions-form">
+<form method="post" action="{{ url_for('predictions.submit_post_quali') if pq_mode else url_for('predictions.submit') }}" class="form predictions-form">
   {{ form.hidden_tag() }}
 
+  {% if pq_mode %}
+    <p class="chip-banner chip--pq">
+      <span class="chip-ring chip-ring--solid chip--pq" aria-hidden="true">Q</span>
+      <span>Post-quali · Race and Extras open until <strong>{{ pq_closes|local_time }}</strong></span>
+    </p>
+  {% else %}
+    {# One line: deadline + countdown, with the chip rings on the right. #}
+    <div class="deadline-line">
+      <span class="deadline-line__text">
+        Locks <strong>{{ round_obj.predictions_deadline|local_time }}</strong>
+        <span data-countdown="{{ round_obj.predictions_deadline.isoformat() }}" class="countdown"></span>
+      </span>
+      {% if chips_on %}{% include "predictions/_chip_rings.html" %}{% endif %}
+    </div>
+    {% if chips_on %}{% include "predictions/_chip_picker.html" %}{% endif %}
+  {% endif %}
+
+  {% if pq_mode %}
+    {% include "predictions/_locked_summary.html" %}
+  {% else %}
   {% if is_sprint %}
     <section class="card">
       <div class="row row--space">
@@ -116,7 +113,9 @@
     {% endif %}
   </section>
 
-  <section class="card">
+  {% endif %}{# not pq_mode #}
+
+  <section class="card{% if pq_mode %} card--chip chip--pq{% endif %}">
     <div class="row row--space">
       <h3>Race — Top 10</h3>
       {% set sr = sessions_by_type.get(SESSION_RACE) %}
@@ -261,13 +260,22 @@
         <span class="pill pill--status-upcoming" data-form-badge>New predictions</span>
       {% endif %}
     </div>
-    <button type="submit" class="btn btn--primary btn--block">Save predictions</button>
+    <button type="submit" class="btn btn--primary btn--block">{{ "Save race picks" if pq_mode else "Save predictions" }}</button>
     <p class="small muted xs" style="text-align:center;margin:6px 0 0 0;">
-      Editable until the deadline. Empty fields score zero.
+      {% if pq_mode %}
+        Race and Extras editable until {{ pq_closes|local_time("%a %H:%M") }}. Everything else is locked.
+        <a href="{{ url_for('predictions.edit', next=1) }}">Next round's predictions</a>
+      {% else %}
+        Editable until the deadline. Empty fields score zero.
+      {% endif %}
     </p>
   </div>
 
 </form>
+
+{% if notice %}
+  {% include "predictions/_chip_notice.html" %}
+{% endif %}
 
 <script src="{{ url_for('static', filename='js/predictions.js') }}" defer></script>
 

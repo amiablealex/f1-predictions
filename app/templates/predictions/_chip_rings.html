@@ -1,0 +1,12 @@
+{# Chip rings on the deadline line. Tap one to play it (its panel opens
+   below); tap it again to cancel. A chip used earlier this half is faded. #}
+<span class="chip-rings" data-chip-picker>
+  {% for slot in chip_slots %}
+    <button type="button" class="ring-btn chip--{{ slot.css }}" data-chip="{{ slot.chip }}"
+            aria-label="{{ slot.name }}{% if not slot.available %} (played R{{ slot.used_round }}){% endif %}"
+            aria-pressed="{{ 'true' if chip_selected == slot.chip else 'false' }}"
+            {% if not slot.available %}disabled title="{{ slot.name }}: played R{{ slot.used_round }}"{% else %}title="{{ slot.name }}"{% endif %}>
+      <span class="chip-ring chip--{{ slot.css }}" aria-hidden="true">{{ slot.letter }}</span>
+    </button>
+  {% endfor %}
+</span>

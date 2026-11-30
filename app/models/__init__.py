@@ -4,6 +4,7 @@ All ORM model classes are defined under this package. Importing the package
 ensures all models are registered with SQLAlchemy's metadata, which is what
 Flask-Migrate needs to autogenerate migrations.
 """
+from app.models.chip import ChipPlay
 from app.models.driver import Driver, RoundDriver
 from app.models.league import League, LeagueMembership
 from app.models.pitstop import PitStop
@@ -28,6 +29,7 @@ from app.models.special import SpecialOutcome
 from app.models.user import User, PasswordResetToken
 
 __all__ = [
+    "ChipPlay",
     "Driver",
     "RoundDriver",
     "League",

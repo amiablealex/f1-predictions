@@ -581,19 +581,27 @@ def build_phase_scores(
     round_obj: Round,
     special_outcomes_by_key: dict[str, "SpecialOutcome"] | None = None,
     withheld: "Withheld | None" = None,
+    chip: "ChipPlay | None" = None,
 ) -> list[PredictionScore]:
     """Top-level dispatch — call from the worker.
 
     `withheld` drops rows for picks whose inputs are still missing from a
     provisional session, so they show as unscored rather than 0.
+
+    `chip` is the user's ChipPlay for the round, if any: Double Driver and
+    Triple multiply the affected rows' points (signed) and set
+    `multiplier`. Every rescore passes through here, so multipliers survive
+    provisional reruns, finalising and post-race corrections.
     """
+    from app.chips import apply_multipliers   # local import keeps engine import-light
+
     rows = _build_phase_scores(
         user_id, round_id, phase, user_preds, sessions_by_type,
         round_drivers, config, round_obj, special_outcomes_by_key or {},
     )
     if withheld:
         rows = [r for r in rows if not withheld.covers_score(r)]
-    return rows
+    return apply_multipliers(rows, chip, user_preds)
 
 
 def _build_phase_scores(

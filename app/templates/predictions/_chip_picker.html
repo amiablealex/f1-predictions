@@ -1,0 +1,86 @@
+{# Chip panels for the rings on the deadline line. The chosen chip travels in
+   the `chip` field (a text input kept hidden so the unsaved-changes badge
+   notices it). #}
+{% from "_macros.html" import driver_select %}
+{% set chip_meta %}<p class="chip-panel__meta">Available until R{{ chips_until }} · tap the ring again to cancel</p>{% endset %}
+<input type="text" name="chip" value="{{ chip_selected or '' }}" hidden aria-hidden="true" data-chip-input>
+
+<div class="chip-panel chip--double" data-chip-panel="double"{% if chip_selected != 'double' %} hidden{% endif %}>
+  <p><strong>Double Driver</strong> · every entry where you pick this driver scores double, minus points included.</p>
+  {{ driver_select("chip_driver", choices, selected_id=chip_driver) }}
+  {{ chip_meta }}
+</div>
+<div class="chip-panel chip--triple" data-chip-panel="triple"{% if chip_selected != 'triple' %} hidden{% endif %}>
+  <p><strong>Triple</strong> · one entry of your choice scores triple, minus points included.</p>
+  <select name="chip_target" class="field__select" aria-label="Entry to triple">
+    <option value="">— select —</option>
+    {% for group, opts in triple_options %}
+      <optgroup label="{{ group }}">
+        {% for value, label, field in opts %}
+          <option value="{{ value }}" data-field="{{ field }}"{% if value == chip_target %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </optgroup>
+    {% endfor %}
+  </select>
+  {{ chip_meta }}
+</div>
+<div class="chip-panel chip--pq" data-chip-panel="post_quali"{% if chip_selected != 'post_quali' %} hidden{% endif %}>
+  <p><strong>Post-quali</strong> · Race and Extras stay open for you after the deadline, until
+    <strong>{{ pq_closes|local_time if pq_closes else '1 hour before the race' }}</strong>.</p>
+  {{ chip_meta }}
+</div>
+
+<script>
+// Chip rings: toggle, show the matching panel, and mark the fields the chip
+// would touch (×2 on every pick of the Double Driver, ×3 on the Triple entry).
+document.addEventListener('DOMContentLoaded', function () {
+  const picker = document.querySelector('[data-chip-picker]');
+  if (!picker) return;
+  const form = picker.closest('form');
+  const input = form.querySelector('[data-chip-input]');
+  const panels = form.querySelectorAll('[data-chip-panel]');
+  const buttons = picker.querySelectorAll('[data-chip]');
+  const driverSel = form.querySelector('[name="chip_driver"]');
+  const targetSel = form.querySelector('[name="chip_target"]');
+  const DRIVER_FIELDS = /^(top10_\d+|quali_top3_\d+|sprint_top3_\d+|fastest_lap|places_gained|qh2h|qnth|special_.+_driver)$/;
+
+  function clearMarks() {
+    form.querySelectorAll('.field--chip').forEach((f) => f.classList.remove('field--chip', 'chip--double', 'chip--triple'));
+    form.querySelectorAll('.chip-x--live').forEach((x) => x.remove());
+  }
+  function mark(field, css, text) {
+    if (!field) return;
+    field.classList.add('field--chip', 'chip--' + css);
+    const label = field.querySelector('.field__label');
+    if (!label) return;
+    const x = document.createElement('span');
+    x.className = 'chip-x chip-x--live';
+    x.textContent = text;
+    label.appendChild(x);
+  }
+  function render() {
+    const chip = input.value;
+    buttons.forEach((b) => b.setAttribute('aria-pressed', b.dataset.chip === chip ? 'true' : 'false'));
+    panels.forEach((p) => { p.hidden = p.dataset.chipPanel !== chip; });
+    clearMarks();
+    if (chip === 'double' && driverSel && driverSel.value) {
+      form.querySelectorAll('select[name]').forEach((s) => {
+        if (s !== driverSel && DRIVER_FIELDS.test(s.name) && s.value === driverSel.value) {
+          mark(s.closest('.field'), 'double', '×2');
+        }
+      });
+    } else if (chip === 'triple' && targetSel && targetSel.value) {
+      const name = targetSel.selectedOptions[0].dataset.field;
+      const el = name && form.querySelector('[name="' + name + '"], [name^="' + name + '_"]');
+      if (el) mark(el.closest('.field'), 'triple', '×3');
+    }
+  }
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    input.value = input.value === b.dataset.chip ? '' : b.dataset.chip;
+    render();
+    input.dispatchEvent(new Event('change', { bubbles: true }));   // unsaved-changes badge
+  }));
+  form.addEventListener('change', render);
+  render();
+});
+</script>

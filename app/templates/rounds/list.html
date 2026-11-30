@@ -22,8 +22,8 @@
         {% else %}
           {% set href = url_for('rounds.view', season=b.round.season, round_number=b.round.round_number) if is_self
                         else url_for('rounds.view_friend', season=b.round.season, round_number=b.round.round_number, username=viewed_user.username) %}
-          <a class="season-chart__col season-chart__col--{{ b.kind }}" href="{{ href }}"
-             title="R{{ b.round.round_number }} · {{ b.round.gp_name }}: {{ b.points if b.points is not none else 'no entry' }}">
+          <a class="season-chart__col season-chart__col--{{ b.kind }}{% if b.chip %} chip--{{ b.chip }}{% endif %}" href="{{ href }}"
+             title="R{{ b.round.round_number }} · {{ b.round.gp_name }}: {{ b.points if b.points is not none else 'no entry' }}{% if b.chip %} · {{ CHIP_NAMES[b.chip] }}{% endif %}">
             {% if b.points is not none %}<span class="season-chart__bar" style="height: {{ b.height }}%"></span>{% endif %}
           </a>
         {% endif %}
@@ -68,6 +68,9 @@
         </div>
         <div class="rounds-list-row__right">
           {% if "completed" not in row.status_class %}<span class="{{ row.status_class }}">{{ row.status_label }}</span>{% endif %}
+          {% if row.chip %}
+            <span class="chip-ring chip--{{ row.chip }}" role="img" aria-label="{{ CHIP_NAMES[row.chip] }}">{{ CHIP_LETTERS[row.chip] }}</span>
+          {% endif %}
           {% if row.points is not none %}
             <span class="rounds-list-row__pts tabular">{{ row.points }}<span class="unit">pts</span></span>
           {% endif %}

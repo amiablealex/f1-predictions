@@ -33,6 +33,17 @@
   {%- else -%}{{ label }}{%- endif -%}
 {%- endmacro %}
 
+{# Chip-boosted rows: the 2px rule in the chip colour and ×N before the pill.
+   The pill shows the final points, coloured by the base result. #}
+{% macro chip_row(s) -%}
+  {%- if s and s.multiplier and s.multiplier > 1 %} pred-row--chip chip--{{ state.chip_css }}{% endif -%}
+{%- endmacro %}
+
+{% macro score_cell(s, category) -%}
+  {%- if s and s.multiplier and s.multiplier > 1 -%}<span class="chip-x">×{{ s.multiplier }}</span>{%- endif -%}
+  {{ points_pill(s.points if s else None, category, s.multiplier if s else 1) }}
+{%- endmacro %}
+
 {% macro phase_score_pill(points) %}
   {% if points is not none %}
     <span class="total-score-pill total-score-pill--phase">{{ points }}<span class="unit">pts</span></span>
@@ -78,6 +89,19 @@
   {% endif %}
 </div>
 
+{% if state.chip %}
+  <p class="chip-line chip--{{ state.chip_css }}">
+    <span class="chip-ring chip-ring--solid chip--{{ state.chip_css }}" aria-hidden="true">{{ state.chip_letter }}</span>
+    <span>{{ state.chip_name }}{% if state.chip_detail %} · <strong>{{ state.chip_detail }}</strong>{% endif %}</span>
+  </p>
+{% endif %}
+
+{% if is_self and state.pq_open %}
+  <a href="{{ url_for('predictions.edit') }}" class="btn btn--primary btn--block" style="margin-bottom:1rem;">
+    Edit race picks
+  </a>
+{% endif %}
+
 {# Status banner: one short line on where the round's results stand #}
 {% set statuses = sessions.values() | map(attribute='status.value') | list %}
 {% if 'in_progress' in statuses %}
@@ -121,14 +145,14 @@
       <div class="pred-row__points">Pts</div>
     </div>
     {% for pos in [1, 2, 3] %}
-      <div class="pred-row">
+      <div class="pred-row{{ chip_row(scores.get((PT_SPRINT_TOP3, pos))) }}">
         <div class="pred-row__label small muted">Sprint P{{ pos }}</div>
         <div class="pred-row__predicted">
           {{ pred_driver_label(state.sprint_top3.get(pos).predicted_driver_id if state.sprint_top3.get(pos) else None) }}
         </div>
         <div class="pred-row__actual small muted">{{ result_cell(actuals.get((PT_SPRINT_TOP3, pos))) }}</div>
         <div class="pred-row__points">
-          {{ points_pill(scores[(PT_SPRINT_TOP3, pos)].points if (PT_SPRINT_TOP3, pos) in scores else None, "sprint_top3") }}
+          {{ score_cell(scores.get((PT_SPRINT_TOP3, pos)), "sprint_top3") }}
         </div>
       </div>
     {% endfor %}
@@ -158,7 +182,7 @@
       <div class="pred-row__actual">Result</div>
       <div class="pred-row__points">Pts</div>
     </div>
-    <div class="pred-row">
+    <div class="pred-row{{ chip_row(scores.get((PT_POLE_TIME, None))) }}">
       <div class="pred-row__label small muted">Pole time</div>
       <div class="pred-row__predicted tabular">
         {{ state.pole_time.predicted_time_ms|pole_time if state.pole_time else '—' }}
@@ -167,38 +191,38 @@
         {{ quali.pole_time_ms|pole_time if quali and quali.pole_time_ms else '' }}
       </div>
       <div class="pred-row__points">
-        {{ points_pill(scores[(PT_POLE_TIME, None)].points if (PT_POLE_TIME, None) in scores else None, "pole_time") }}
+        {{ score_cell(scores.get((PT_POLE_TIME, None)), "pole_time") }}
       </div>
     </div>
     {% for pos in [1, 2, 3] %}
-      <div class="pred-row">
+      <div class="pred-row{{ chip_row(scores.get((PT_QUALI_TOP3, pos))) }}">
         <div class="pred-row__label small muted">Quali P{{ pos }}</div>
         <div class="pred-row__predicted">
           {{ pred_driver_label(state.quali_top3.get(pos).predicted_driver_id if state.quali_top3.get(pos) else None) }}
         </div>
         <div class="pred-row__actual small muted">{{ result_cell(actuals.get((PT_QUALI_TOP3, pos))) }}</div>
         <div class="pred-row__points">
-          {{ points_pill(scores[(PT_QUALI_TOP3, pos)].points if (PT_QUALI_TOP3, pos) in scores else None, "quali_top3") }}
+          {{ score_cell(scores.get((PT_QUALI_TOP3, pos)), "quali_top3") }}
         </div>
       </div>
     {% endfor %}
 
     {% set rqd = rd.random_quali_driver %}
     {% if rqd %}
-      <div class="pred-row">
+      <div class="pred-row{{ chip_row(scores.get((PT_QUALI_RANDOM_DRIVER, None))) }}">
         <div class="pred-row__label small muted">{{ rqd.expected_driver|driver_label }}</div>
         <div class="pred-row__predicted tabular">
           {{ 'P' ~ state.quali_random_driver.predicted_position if state.quali_random_driver else '—' }}
         </div>
         <div class="pred-row__actual small muted tabular">{{ result_cell(actuals.get((PT_QUALI_RANDOM_DRIVER, None))) }}</div>
         <div class="pred-row__points">
-          {{ points_pill(scores[(PT_QUALI_RANDOM_DRIVER, None)].points if (PT_QUALI_RANDOM_DRIVER, None) in scores else None, "quali_random_driver") }}
+          {{ score_cell(scores.get((PT_QUALI_RANDOM_DRIVER, None)), "quali_random_driver") }}
         </div>
       </div>
     {% endif %}
 
     {% if rd.qh2h_driver_a and rd.qh2h_driver_b %}
-      <div class="pred-row">
+      <div class="pred-row{{ chip_row(scores.get((PT_QUALI_HEAD_TO_HEAD, None))) }}">
         <div class="pred-row__label small muted">
           <div>{{ rd.qh2h_driver_a.expected_driver|driver_label }}</div>
           <div>vs</div>
@@ -211,13 +235,13 @@
         </div>
         <div class="pred-row__actual small muted">{{ result_cell(actuals.get((PT_QUALI_HEAD_TO_HEAD, None))) }}</div>
         <div class="pred-row__points">
-          {{ points_pill(scores[(PT_QUALI_HEAD_TO_HEAD, None)].points if (PT_QUALI_HEAD_TO_HEAD, None) in scores else None, "quali_h2h") }}
+          {{ score_cell(scores.get((PT_QUALI_HEAD_TO_HEAD, None)), "quali_h2h") }}
         </div>
       </div>
     {% endif %}
 
     {% if rd.quali_nth_position %}
-      <div class="pred-row">
+      <div class="pred-row{{ chip_row(scores.get((PT_QUALI_NTH, None))) }}">
         <div class="pred-row__label small muted">Who qualifies P{{ rd.quali_nth_position }}?</div>
         <div class="pred-row__predicted">
           {%- if state.qnth and state.qnth.predicted_driver_id in drivers -%}
@@ -226,7 +250,7 @@
         </div>
         <div class="pred-row__actual small muted">{{ result_cell(actuals.get((PT_QUALI_NTH, None))) }}</div>
         <div class="pred-row__points">
-          {{ points_pill(scores[(PT_QUALI_NTH, None)].points if (PT_QUALI_NTH, None) in scores else None, "quali_nth") }}
+          {{ score_cell(scores.get((PT_QUALI_NTH, None)), "quali_nth") }}
         </div>
       </div>
     {% endif %}
@@ -256,45 +280,45 @@
       <div class="pred-row__points">Pts</div>
     </div>
     {% for pos in range(1, 11) %}
-      <div class="pred-row">
+      <div class="pred-row{{ chip_row(scores.get((PT_RACE_TOP10, pos))) }}">
         <div class="pred-row__label small muted">Race P{{ pos }}</div>
         <div class="pred-row__predicted">
           {{ pred_driver_label(state.top10.get(pos).predicted_driver_id if state.top10.get(pos) else None) }}
         </div>
         <div class="pred-row__actual small muted">{{ result_cell(actuals.get((PT_RACE_TOP10, pos))) }}</div>
         <div class="pred-row__points">
-          {{ points_pill(scores[(PT_RACE_TOP10, pos)].points if (PT_RACE_TOP10, pos) in scores else None, "race_top10") }}
+          {{ score_cell(scores.get((PT_RACE_TOP10, pos)), "race_top10") }}
         </div>
       </div>
     {% endfor %}
-    <div class="pred-row">
+    <div class="pred-row{{ chip_row(scores.get((PT_FASTEST_LAP, None))) }}">
       <div class="pred-row__label small muted">Fastest lap</div>
       <div class="pred-row__predicted">
         {{ pred_driver_label(state.fastest_lap.predicted_driver_id if state.fastest_lap else None) }}
       </div>
       <div class="pred-row__actual small muted">{{ result_cell(actuals.get((PT_FASTEST_LAP, None))) }}</div>
       <div class="pred-row__points">
-        {{ points_pill(scores[(PT_FASTEST_LAP, None)].points if (PT_FASTEST_LAP, None) in scores else None, "fastest_lap") }}
+        {{ score_cell(scores.get((PT_FASTEST_LAP, None)), "fastest_lap") }}
       </div>
     </div>
-    <div class="pred-row">
+    <div class="pred-row{{ chip_row(scores.get((PT_PLACES_GAINED, None))) }}">
       <div class="pred-row__label small muted">Places gained</div>
       <div class="pred-row__predicted">
         {{ pred_driver_label(state.places_gained.predicted_driver_id if state.places_gained else None) }}
       </div>
       <div class="pred-row__actual small muted tabular">{{ result_cell(actuals.get((PT_PLACES_GAINED, None))) }}</div>
       <div class="pred-row__points">
-        {{ points_pill(scores[(PT_PLACES_GAINED, None)].points if (PT_PLACES_GAINED, None) in scores else None, "places_gained") }}
+        {{ score_cell(scores.get((PT_PLACES_GAINED, None)), "places_gained") }}
       </div>
     </div>
-    <div class="pred-row">
+    <div class="pred-row{{ chip_row(scores.get((PT_DNF_COUNT, None))) }}">
       <div class="pred-row__label small muted">DNFs</div>
       <div class="pred-row__predicted tabular">
         {{ state.dnf_count.predicted_count if state.dnf_count else '—' }}
       </div>
       <div class="pred-row__actual small muted tabular">{{ result_cell(actuals.get((PT_DNF_COUNT, None))) }}</div>
       <div class="pred-row__points">
-        {{ points_pill(scores[(PT_DNF_COUNT, None)].points if (PT_DNF_COUNT, None) in scores else None, "dnf_count") }}
+        {{ score_cell(scores.get((PT_DNF_COUNT, None)), "dnf_count") }}
       </div>
     </div>
 
@@ -302,7 +326,7 @@
       {% set sp = SPECIALS_BY_KEY[key] if key in SPECIALS_BY_KEY else None %}
       {% set pred = state.specials.get(key) %}
       {% if sp %}
-        <div class="pred-row">
+        <div class="pred-row{{ chip_row(state.special_scores.get(key)) }}">
           <div class="pred-row__label small muted">{{ sp.label }}</div>
           <div class="pred-row__predicted">
             {%- if pred is none -%}—
@@ -318,7 +342,7 @@
           </div>
           <div class="pred-row__actual small muted">{{ result_cell(special_actuals.get(key)) }}</div>
           <div class="pred-row__points">
-            {{ points_pill(state.special_scores[key].points if key in state.special_scores else None, "special") }}
+            {{ score_cell(state.special_scores.get(key), "special") }}
           </div>
         </div>
       {% endif %}

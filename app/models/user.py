@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from flask_login import UserMixin
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, true
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -31,6 +31,10 @@ class User(UserMixin, db.Model):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Keys of one-off notices (e.g. "chips-2027-intro") this user has dismissed.
+    seen_notices: Mapped[list] = mapped_column(
+        JSON, default=list, server_default=text("'[]'"), nullable=False,
+    )
 
     # Relationships
     league_memberships = relationship(

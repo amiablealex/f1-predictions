@@ -76,6 +76,30 @@
   </ul>
 </section>
 
+{% if chips_on %}
+<section class="card" id="chips">
+  <h3>Chips</h3>
+  <p>Chips boost one round. Play one per round from the predictions form, before the deadline.
+    You can cancel it any time until the deadline.</p>
+  <p>The season is split in two halves, rounds 1–{{ chip_split }} and {{ chip_split + 1 }}–{{ chip_last }}.
+    You get one of each chip per half. Chips you haven't played by the end of round {{ chip_split }} are lost,
+    and everyone starts round {{ chip_split + 1 }} with one of each again. You can never hold more than one of a chip.</p>
+  <div class="rules-chip">
+    <span class="chip-ring chip-ring--solid chip--double" aria-hidden="true">D</span><strong>Double Driver</strong>
+    <p>Pick a driver. Every entry where you picked them scores double, minus points included.</p>
+  </div>
+  <div class="rules-chip">
+    <span class="chip-ring chip-ring--solid chip--triple" aria-hidden="true">T</span><strong>Triple</strong>
+    <p>Pick one entry. It scores triple, minus points included.</p>
+  </div>
+  <div class="rules-chip">
+    <span class="chip-ring chip-ring--solid chip--pq" aria-hidden="true">Q</span><strong>Post-quali</strong>
+    <p>Race and Extras stay open for you until 1 hour before the race. Everything else locks at the deadline as usual.</p>
+  </div>
+  <p class="small muted">Wildcards and the random-driver question aren't affected by chips.</p>
+</section>
+{% endif %}
+
 <section class="card">
   <h3>Sprint Race — Top 3</h3>
   <p class="small muted">Sprint weekends only. Predictions lock 1 hour before sprint qualifying on Friday.</p>

@@ -1,0 +1,61 @@
+{# One-off chips popup: 'intro' (new season) or 'reset' (second half).
+   Dismissing records it in users.seen_notices so it shows once. #}
+<div class="pop-layer" data-notice>
+  <div class="pop-scrim" data-notice-close></div>
+  <div class="pop" role="dialog" aria-modal="true" aria-labelledby="chip-notice-title">
+    {% if notice == 'intro' %}
+      <div class="pop__eyebrow">New for {{ round_obj.season }}</div>
+      <h2 id="chip-notice-title">Chips</h2>
+      <div class="demo demo--play" aria-hidden="true">
+        <div class="demo__row">
+          <span class="demo__chip demo__dbl"><span class="chip-ring chip--double">D</span>Double Driver</span>
+          <span class="demo__chip"><span class="chip-ring chip--triple">T</span>Triple</span>
+          <span class="demo__chip"><span class="chip-ring chip--pq">Q</span>Post-quali</span>
+        </div>
+        <div class="demo__panel">VER · Verstappen</div>
+        <div class="demo__field chip--double"><span class="muted">Race P1</span><span>VER · Verstappen</span><span class="chip-x">×2</span></div>
+        <div class="demo__field demo__field--2 chip--double"><span class="muted">Fastest lap</span><span>VER · Verstappen</span><span class="chip-x">×2</span></div>
+      </div>
+      <div class="pop__list">
+        <div class="pop__item"><span class="chip-ring chip-ring--solid chip--double" aria-hidden="true">D</span><span><strong>Double Driver</strong> · every entry for one driver scores double</span></div>
+        <div class="pop__item"><span class="chip-ring chip-ring--solid chip--triple" aria-hidden="true">T</span><span><strong>Triple</strong> · one entry of your choice scores triple</span></div>
+        <div class="pop__item"><span class="chip-ring chip-ring--solid chip--pq" aria-hidden="true">Q</span><span><strong>Post-quali</strong> · edit Race and Extras until 1 hour before the race</span></div>
+      </div>
+      <p class="pop__note">One of each for rounds 1–{{ chip_split }}, and again for {{ chip_split + 1 }}–{{ chip_last }}. Play one per round, before the deadline.</p>
+    {% else %}
+      <div class="pop__eyebrow">Round {{ chip_split + 1 }} onwards</div>
+      <h2 id="chip-notice-title">Chips are back</h2>
+      <div class="demo demo--reset demo--play">
+        <span class="chip-ring refill refill--1 chip--double" role="img" aria-label="Double Driver">D</span>
+        <span class="chip-ring refill refill--2 chip--triple" role="img" aria-label="Triple">T</span>
+        <span class="chip-ring refill refill--3 chip--pq" role="img" aria-label="Post-quali">Q</span>
+      </div>
+      <p class="pop__lead">You have one of each again for rounds {{ chip_split + 1 }}–{{ chip_last }}.</p>
+      <p class="pop__note">Chips not played in the first half are gone. Play one per round, before the deadline.</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('predictions.notice_seen', kind=notice) }}" class="pop__actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ url_for('rules.index') }}#chips">
+      <button type="submit" class="btn btn--quiet">How chips work</button>
+      <button type="button" class="btn btn--primary" data-notice-close>Got it</button>
+    </form>
+  </div>
+</div>
+<script>
+(function () {
+  const layer = document.querySelector('[data-notice]');
+  if (!layer) return;
+  const form = layer.querySelector('form');
+  function dismiss() {
+    layer.remove();
+    document.body.classList.remove('body--locked');
+    const data = new FormData(form);
+    data.delete('next');   // 'Got it' just records it; only the rules button navigates
+    fetch(form.action, { method: 'POST', body: data, credentials: 'same-origin' });
+  }
+  document.body.classList.add('body--locked');
+  layer.querySelectorAll('[data-notice-close]').forEach((el) => el.addEventListener('click', dismiss));
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.body.contains(layer)) dismiss(); });
+  layer.querySelector('.btn--primary').focus();
+})();
+</script>

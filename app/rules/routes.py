@@ -10,12 +10,17 @@ rules_bp = Blueprint("rules", __name__, template_folder="../templates")
 
 @rules_bp.route("/")
 def index():
+    from app import chips
     cfg = current_app.config["SCORING_DEFAULTS"]
     deadline_offset = current_app.config["DEADLINE_OFFSET_MINUTES"]
+    season = current_app.config["F1_SEASON"]
     return render_template(
         "rules/rules.html",
         cfg=cfg,
         deadline_offset_minutes=deadline_offset,
+        chips_on=chips.enabled(season),
+        chip_split=chips.split_round(),
+        chip_last=chips.half_end_round(season, 2),
         title="How to play",
     )
 

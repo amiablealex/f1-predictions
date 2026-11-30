@@ -70,35 +70,20 @@ def _round_contributions(round_id: int) -> list[ContributionDefinition]:
     )
 
 
-@predictions_bp.route("/predictions", methods=["GET"])
-@login_required
-def edit():
-    """Show the prediction form for the current round (or the round view
-    if it's already locked)."""
-    rd = _resolve_active_round()
-    if rd is None:
-        return render_template("predictions/no_round.html", title="Predictions")
-
-    if rd.predictions_locked or (rd.predictions_deadline and rd.predictions_deadline <= _utcnow()):
-        return redirect(url_for("rounds.view", season=rd.season, round_number=rd.round_number))
-
+def _form_context(rd: Round, existing: dict, form, *, pq_mode: bool = False) -> dict:
+    """Template context shared by the normal form, its error re-render and
+    the Post-quali form."""
+    from app import chips
     choices = round_driver_choices(rd)
-    if not choices:
-        return render_template(
-            "predictions/no_drivers.html",
-            round_obj=rd, title="Predictions",
-        )
-
-    existing = _load_draft(rd.id, current_user.id)
-    form = FlaskForm()  # CSRF only
-
-    sessions_by_type = {s.session_type: s for s in rd.sessions}
-
-    return render_template(
-        "predictions/edit.html",
+    active_specials = [
+        SPECIALS_BY_KEY[k] for k in (rd.special_a_key, rd.special_b_key)
+        if k and k in SPECIALS_BY_KEY
+    ]
+    ctx = dict(
         round_obj=rd,
-        sessions_by_type=sessions_by_type,
+        sessions_by_type={s.session_type: s for s in rd.sessions},
         choices=choices,
+        choice_labels={c.driver_id: c.label for c in choices},
         team_choices=round_team_choices(rd),
         existing=existing,
         is_sprint=(rd.weekend_type == WeekendType.SPRINT),
@@ -114,15 +99,84 @@ def edit():
         qh2h_a=rd.qh2h_driver_a,
         qh2h_b=rd.qh2h_driver_b,
         quali_nth_position=rd.quali_nth_position,
-        active_specials=[
-            SPECIALS_BY_KEY[k] for k in (rd.special_a_key, rd.special_b_key)
-            if k and k in SPECIALS_BY_KEY
-        ],
-        contributions=_round_contributions(rd.id),
+        active_specials=active_specials,
+        contributions=[] if pq_mode else _round_contributions(rd.id),
         form=form,
         title="Predictions",
-        active_round=_displayed_active_round(),
+        active_round=None if pq_mode else _displayed_active_round(),
+        pq_mode=pq_mode,
+        chips_on=chips.enabled(rd.season),
+        notice=None,
     )
+    if pq_mode:
+        ctx["pq_closes"] = chips.post_quali_closes_at(rd)
+        return ctx
+    if ctx["chips_on"]:
+        play = chips.play_for(current_user.id, rd.id)
+        slots = chips.availability(current_user.id, rd)
+        if "chip" in existing:          # re-render after a validation error
+            selected = existing.get("chip") or None
+            driver = existing.get("chip_driver")
+            target = existing.get("chip_target")
+        else:
+            selected = play.chip if play else None
+            driver = play.driver_id if play and play.chip == chips.DOUBLE else None
+            target = (chips.target_value(play.target_kind, play.target_position, play.target_special_key)
+                      if play and play.chip == chips.TRIPLE else None)
+        ctx.update(
+            chip_slots=slots,
+            chips_until=chips.half_end_round(rd.season, chips.half_for(rd.round_number)),
+            chip_selected=selected,
+            chip_driver=driver,
+            chip_target=target,
+            triple_options=chips.triple_options(rd, active_specials),
+            pq_closes=chips.post_quali_closes_at(rd),
+            notice=chips.notice_for(current_user, rd),
+            chip_split=chips.split_round(),
+            chip_last=chips.half_end_round(rd.season, 2),
+        )
+    return ctx
+
+
+def _open_post_quali_round() -> Round | None:
+    from flask import current_app
+    from app import chips
+    season = current_app.config["F1_SEASON"]
+    if not chips.enabled(season):
+        return None
+    return chips.open_post_quali_round(current_user.id, season)
+
+
+@predictions_bp.route("/predictions", methods=["GET"])
+@login_required
+def edit():
+    """Show the prediction form for the current round (or the round view
+    if it's already locked). While the user's Post-quali window is open,
+    show that round's Race + Extras form instead (?next=1 skips it)."""
+    if not request.args.get("next"):
+        pq_round = _open_post_quali_round()
+        if pq_round is not None:
+            return render_template(
+                "predictions/edit.html",
+                **_form_context(pq_round, _load_draft(pq_round.id, current_user.id), FlaskForm(), pq_mode=True),
+            )
+
+    rd = _resolve_active_round()
+    if rd is None:
+        return render_template("predictions/no_round.html", title="Predictions")
+
+    if rd.predictions_locked or (rd.predictions_deadline and rd.predictions_deadline <= _utcnow()):
+        return redirect(url_for("rounds.view", season=rd.season, round_number=rd.round_number))
+
+    if not round_driver_choices(rd):
+        return render_template(
+            "predictions/no_drivers.html",
+            round_obj=rd, title="Predictions",
+        )
+
+    existing = _load_draft(rd.id, current_user.id)
+    form = FlaskForm()  # CSRF only
+    return render_template("predictions/edit.html", **_form_context(rd, existing, form))
 
 
 @predictions_bp.route("/predictions", methods=["POST"])
@@ -149,45 +203,75 @@ def submit():
 
     errors: list[str] = []
     payload = _parse_form(request.form, valid_driver_ids, is_sprint, errors, contributions=_round_contributions(rd.id))
+    chip = _parse_chip(request.form, rd, payload, valid_driver_ids, errors)
 
     if errors:
         for e in errors:
             flash(e, "error")
-        sessions_by_type = {s.session_type: s for s in rd.sessions}
-        return render_template(
-            "predictions/edit.html",
-            round_obj=rd,
-            sessions_by_type=sessions_by_type,
-            choices=choices,
-            team_choices=round_team_choices(rd),
-            existing=request.form.to_dict(),
-            is_sprint=is_sprint,
-            random_driver=rd.random_quali_driver,
-            qh2h_choices=[
-                c for c in choices
-                if rd.qh2h_driver_a and rd.qh2h_driver_b
-                and c.driver_id in (
-                    rd.qh2h_driver_a.expected_driver_id,
-                    rd.qh2h_driver_b.expected_driver_id,
-                )
-            ],
-            qh2h_a=rd.qh2h_driver_a,
-            qh2h_b=rd.qh2h_driver_b,
-            quali_nth_position=rd.quali_nth_position,
-            active_specials=[
-                SPECIALS_BY_KEY[k] for k in (rd.special_a_key, rd.special_b_key)
-                if k and k in SPECIALS_BY_KEY
-            ],
-            contributions=_round_contributions(rd.id),
-            form=form,
-            title="Predictions",
-            active_round=_displayed_active_round(),
-        )
+        return render_template("predictions/edit.html", **_form_context(rd, request.form.to_dict(), form))
 
     _save_predictions(rd.id, current_user.id, payload, is_sprint)
+    if chip is not None:
+        _save_chip(rd, current_user.id, chip)
     db.session.commit()
     flash("Predictions saved.", "success")
     return redirect(url_for("predictions.edit"))
+
+
+@predictions_bp.route("/predictions/post-quali", methods=["POST"])
+@login_required
+def submit_post_quali():
+    """Save Race + Extras during the user's Post-quali window. Never touches
+    sprint, qualifying or wildcard rows."""
+    from app import chips
+    form = FlaskForm()
+    if not form.validate_on_submit():
+        flash("Form expired. Please try again.", "error")
+        return redirect(url_for("predictions.edit"))
+
+    rd = _open_post_quali_round()
+    if rd is None:
+        flash("Race picks are locked for this round.", "error")
+        return redirect(url_for("predictions.edit"))
+
+    valid_driver_ids = {c.driver_id for c in round_driver_choices(rd)}
+    errors: list[str] = []
+    payload = _parse_form(request.form, valid_driver_ids, False, errors)
+    if errors:
+        for e in errors:
+            flash(e, "error")
+        existing = {**_load_draft(rd.id, current_user.id), **request.form.to_dict()}
+        return render_template("predictions/edit.html", **_form_context(rd, existing, form, pq_mode=True))
+
+    _save_predictions(rd.id, current_user.id, payload, rd.has_sprint, sections=RACE_SECTIONS)
+    db.session.commit()
+    flash("Race picks saved.", "success")
+    return redirect(url_for("predictions.edit"))
+
+
+@predictions_bp.route("/notices/<kind>/seen", methods=["POST"])
+@login_required
+def notice_seen(kind: str):
+    """Mark a one-off popup as seen. Returns 204, or redirects to `next`
+    (a local path) for the 'How chips work' link."""
+    from flask import current_app
+    from app import chips
+    form = FlaskForm()
+    if not form.validate_on_submit():
+        abort(400)
+    keys = chips.notice_keys(kind, current_app.config["F1_SEASON"])
+    if not keys:
+        abort(404)
+    seen = list(current_user.seen_notices or [])
+    for k in keys:
+        if k not in seen:
+            seen.append(k)
+    current_user.seen_notices = seen
+    db.session.commit()
+    nxt = request.form.get("next", "")
+    if nxt.startswith("/") and not nxt.startswith("//"):
+        return redirect(nxt)
+    return ("", 204)
 
 
 # =============================================================================
@@ -440,8 +524,72 @@ def _parse_form(form, valid_driver_ids, is_sprint, errors, contributions=None) -
 
 
 # =============================================================================
+# Chips
+# =============================================================================
+
+
+def _parse_chip(form, rd: Round, payload: dict, valid_driver_ids: set[int], errors: list[str]) -> dict | None:
+    """Parse the chip fields. Returns None when chips are off for the season
+    (leave any play alone), else {"chip": None} to clear or the play's values."""
+    from app import chips
+    if not chips.enabled(rd.season) or "chip" not in form:
+        return None
+    chip = (form.get("chip") or "").strip()
+    if chip == "":
+        return {"chip": None}
+    if chip not in chips.CHIPS:
+        errors.append("Unknown chip.")
+        return None
+    slot = next(sl for sl in chips.availability(current_user.id, rd) if sl.chip == chip)
+    if not slot.available:
+        errors.append(f"You've already played {slot.name} this half (R{slot.used_round}).")
+        return None
+    out = {"chip": chip, "driver_id": None, "target": (None, None, None)}
+    if chip == chips.DOUBLE:
+        d_id = _int_or_none(form.get("chip_driver"))
+        if d_id is None or d_id not in valid_driver_ids:
+            errors.append("Double Driver: pick a driver.")
+            return None
+        out["driver_id"] = d_id
+    elif chip == chips.TRIPLE:
+        raw = (form.get("chip_target") or "").strip()
+        active = [SPECIALS_BY_KEY[k] for k in (rd.special_a_key, rd.special_b_key) if k and k in SPECIALS_BY_KEY]
+        allowed = {v for _, opts in chips.triple_options(rd, active) for v, _l, _f in opts}
+        target = chips.parse_target(raw) if raw in allowed else None
+        if target is None:
+            errors.append("Triple: pick an entry to triple.")
+            return None
+        if not chips.payload_has_entry(payload, *target):
+            errors.append("Triple: that entry is empty. Fill it in or pick another.")
+            return None
+        out["target"] = target
+    return out
+
+
+def _save_chip(rd: Round, user_id: int, chip: dict) -> None:
+    from app import chips
+    from app.models.chip import ChipPlay
+    db.session.query(ChipPlay).filter_by(user_id=user_id, round_id=rd.id).delete()
+    db.session.flush()
+    if chip["chip"] is None:
+        return
+    kind, pos, key = chip["target"]
+    db.session.add(ChipPlay(
+        user_id=user_id, round_id=rd.id, season=rd.season,
+        half=chips.half_for(rd.round_number), chip=chip["chip"],
+        driver_id=chip["driver_id"],
+        target_kind=kind, target_position=pos, target_special_key=key,
+    ))
+
+
+# =============================================================================
 # Save
 # =============================================================================
+
+ALL_SECTIONS = frozenset({"sprint", "quali", "race", "wildcards"})
+# Race top 10 + Extras (fastest lap, DNFs, places gained, specials): what the
+# Post-quali chip keeps open.
+RACE_SECTIONS = frozenset({"race"})
 
 
 def _load_draft(round_id: int, user_id: int) -> dict:
@@ -522,57 +670,59 @@ def _load_draft(round_id: int, user_id: int) -> dict:
     return out
 
 
-def _save_predictions(round_id: int, user_id: int, payload: dict, is_sprint: bool) -> None:
-    """Replace prediction rows for this user/round with the new payload."""
+def _save_predictions(
+    round_id: int, user_id: int, payload: dict, is_sprint: bool,
+    sections: frozenset[str] = ALL_SECTIONS,
+) -> None:
+    """Replace prediction rows for this user/round with the new payload.
+
+    `sections` limits which groups are replaced: the Post-quali form passes
+    RACE_SECTIONS so already-scored sprint/quali rows are never touched.
+    """
+    def wipe(model):
+        db.session.query(model).filter_by(user_id=user_id, round_id=round_id).delete()
 
     # Wholesale-replace each section so removing a slot wipes its row.
-    db.session.query(Top10Prediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(Top3QualiPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(Top3SprintPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(PoleTimePrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(FastestLapPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(DnfCountPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(PlacesGainedPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(QualiRandomDriverPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(QualiHeadToHeadPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(QualiNthPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(SpecialPrediction).filter_by(user_id=user_id, round_id=round_id).delete()
-    db.session.query(ContributionPrediction).filter(
-        ContributionPrediction.user_id == user_id,
-        ContributionPrediction.contribution_id.in_(
-            db.session.query(ContributionDefinition.id).filter_by(round_id=round_id)
-        ),
-    ).delete(synchronize_session=False)
+    if "race" in sections:
+        for model in (Top10Prediction, FastestLapPrediction, DnfCountPrediction,
+                      PlacesGainedPrediction, SpecialPrediction):
+            wipe(model)
+    if "quali" in sections:
+        for model in (Top3QualiPrediction, PoleTimePrediction, QualiRandomDriverPrediction,
+                      QualiHeadToHeadPrediction, QualiNthPrediction):
+            wipe(model)
+    if "sprint" in sections:
+        wipe(Top3SprintPrediction)
+    if "wildcards" in sections:
+        db.session.query(ContributionPrediction).filter(
+            ContributionPrediction.user_id == user_id,
+            ContributionPrediction.contribution_id.in_(
+                db.session.query(ContributionDefinition.id).filter_by(round_id=round_id)
+            ),
+        ).delete(synchronize_session=False)
     db.session.flush()
 
-    for pos, d_id in payload["top10"].items():
-        db.session.add(Top10Prediction(
-            user_id=user_id, round_id=round_id, position=pos, predicted_driver_id=d_id,
-        ))
-    for pos, d_id in payload["quali_top3"].items():
-        db.session.add(Top3QualiPrediction(
-            user_id=user_id, round_id=round_id, position=pos, predicted_driver_id=d_id,
-        ))
-    if is_sprint:
+    if "race" in sections:
+        _add_race_rows(round_id, user_id, payload)
+    if "quali" in sections:
+        _add_quali_rows(round_id, user_id, payload)
+    if "sprint" in sections and is_sprint:
         for pos, d_id in payload["sprint_top3"].items():
             db.session.add(Top3SprintPrediction(
                 user_id=user_id, round_id=round_id, position=pos, predicted_driver_id=d_id,
             ))
+    if "wildcards" in sections:
+        _add_wildcard_rows(user_id, payload)
+
+
+def _add_quali_rows(round_id: int, user_id: int, payload: dict) -> None:
+    for pos, d_id in payload["quali_top3"].items():
+        db.session.add(Top3QualiPrediction(
+            user_id=user_id, round_id=round_id, position=pos, predicted_driver_id=d_id,
+        ))
     if payload["pole_time_ms"] is not None:
         db.session.add(PoleTimePrediction(
             user_id=user_id, round_id=round_id, predicted_time_ms=payload["pole_time_ms"],
-        ))
-    if payload["fastest_lap"] is not None:
-        db.session.add(FastestLapPrediction(
-            user_id=user_id, round_id=round_id, predicted_driver_id=payload["fastest_lap"],
-        ))
-    if payload["dnf_count"] is not None:
-        db.session.add(DnfCountPrediction(
-            user_id=user_id, round_id=round_id, predicted_count=payload["dnf_count"],
-        ))
-    if payload["places_gained"] is not None:
-        db.session.add(PlacesGainedPrediction(
-            user_id=user_id, round_id=round_id, predicted_driver_id=payload["places_gained"],
         ))
     if payload["quali_random_driver"] is not None:
         db.session.add(QualiRandomDriverPrediction(
@@ -586,6 +736,25 @@ def _save_predictions(round_id: int, user_id: int, payload: dict, is_sprint: boo
         db.session.add(QualiNthPrediction(
             user_id=user_id, round_id=round_id, predicted_driver_id=payload["qnth"],
         ))
+
+
+def _add_race_rows(round_id: int, user_id: int, payload: dict) -> None:
+    for pos, d_id in payload["top10"].items():
+        db.session.add(Top10Prediction(
+            user_id=user_id, round_id=round_id, position=pos, predicted_driver_id=d_id,
+        ))
+    if payload["fastest_lap"] is not None:
+        db.session.add(FastestLapPrediction(
+            user_id=user_id, round_id=round_id, predicted_driver_id=payload["fastest_lap"],
+        ))
+    if payload["dnf_count"] is not None:
+        db.session.add(DnfCountPrediction(
+            user_id=user_id, round_id=round_id, predicted_count=payload["dnf_count"],
+        ))
+    if payload["places_gained"] is not None:
+        db.session.add(PlacesGainedPrediction(
+            user_id=user_id, round_id=round_id, predicted_driver_id=payload["places_gained"],
+        ))
     for key, values in payload["specials"].items():
         if all(v is None for v in values.values()):
             continue
@@ -597,6 +766,8 @@ def _save_predictions(round_id: int, user_id: int, payload: dict, is_sprint: boo
             predicted_team_name=values["team"],
         ))
 
+
+def _add_wildcard_rows(user_id: int, payload: dict) -> None:
     for cdef_id, vals in payload["contributions"].items():
         db.session.add(ContributionPrediction(
             contribution_id=cdef_id,
