@@ -14,10 +14,6 @@
   <div class="row row--space">
     <h3 style="margin:0;">Round</h3>
     <div class="row" style="gap:4px;">
-      <form method="post" action="{{ url_for('admin.round_lock_toggle', round_id=rd.id) }}" style="margin:0;">
-        {{ bare_csrf.hidden_tag() }}
-        <button type="submit" class="btn btn--small btn--secondary">{{ 'Unlock' if rd.predictions_locked else 'Lock' }}</button>
-      </form>
       <form method="post" action="{{ url_for('admin.round_rescore', round_id=rd.id) }}" style="margin:0;">
         {{ bare_csrf.hidden_tag() }}
         <button type="submit" class="btn btn--small btn--secondary">Re-score</button>
@@ -25,6 +21,42 @@
     </div>
   </div>
 </section>
+
+{% if late_entry.show %}
+<section class="card">
+  <h3>Late entry</h3>
+  <p class="small muted" style="margin-top:0;">
+    Lets one player edit their predictions after the deadline. The round stays locked for everyone else.
+    Saving re-scores any session with results.
+  </p>
+  {% for g in late_entry.grants %}
+    <div class="admin-user-row">
+      <div class="admin-user-row__main">
+        <div class="admin-user-row__name">{{ g.user.username }}</div>
+        <div class="xs muted">open until {{ g.expires_at|local_time('%a %H:%M') }}</div>
+      </div>
+      <div class="admin-user-row__actions">
+        <form method="post" action="{{ url_for('admin.round_late_entry_revoke', round_id=rd.id, user_id=g.user_id) }}" style="margin:0;">
+          {{ bare_csrf.hidden_tag() }}
+          <button type="submit" class="btn btn--small btn--secondary">Close</button>
+        </form>
+      </div>
+    </div>
+  {% endfor %}
+  <form method="post" action="{{ url_for('admin.round_late_entry_grant', round_id=rd.id) }}" class="row" style="gap:6px;margin:var(--space-2) 0 0;">
+    {{ bare_csrf.hidden_tag() }}
+    <select name="user_id" class="field__select" style="flex:1 1 auto;min-width:0;">
+      {% for u in late_entry.users %}
+        <option value="{{ u.id }}">{{ u.username }}</option>
+      {% endfor %}
+    </select>
+    <input type="text" name="minutes" value="30" inputmode="numeric" autocomplete="off"
+           class="field__input tabular" style="flex:0 0 4rem;" aria-label="Minutes">
+    <span class="small muted">min</span>
+    <button type="submit" class="btn btn--small btn--primary">Open</button>
+  </form>
+</section>
+{% endif %}
 
 <section class="card">
   <h3>Sessions</h3>

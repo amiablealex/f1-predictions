@@ -27,8 +27,9 @@
 {% endif %}
 
 <p class="muted small">
-  Locks <strong class="deadline-emphasis">{{ round_obj.predictions_deadline|local_time }}</strong>
-  <span data-countdown="{{ round_obj.predictions_deadline.isoformat() }}"
+  {% if late_entry %}Late entry · open until{% else %}Locks{% endif %}
+  <strong class="deadline-emphasis">{{ edit_until|local_time }}</strong>
+  <span data-countdown="{{ edit_until.isoformat() }}"
         class="countdown"></span>
   · Whatever's saved at that point is what gets scored.
 </p>

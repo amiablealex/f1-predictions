@@ -747,6 +747,22 @@ _PHASE_SESSION_TYPE = {
 }
 
 
+def rescore_round(app: Flask, round_obj: Round) -> list[str]:
+    """Re-run scoring for every phase with a scored (provisional or
+    completed) session. Idempotent — replaces existing rows. Returns the
+    phases re-scored. Used by the admin Re-score button and late-entry saves."""
+    triggered: list[str] = []
+    for s in round_obj.sessions:
+        if s.status not in (SessionStatus.COMPLETED, SessionStatus.PROVISIONAL):
+            continue
+        phase = session_triggers_phase(s.session_type)
+        if phase is None:
+            continue
+        phase_scoring_job(app, round_obj.id, phase)
+        triggered.append(phase.value)
+    return triggered
+
+
 def _has_app_context() -> bool:
     from flask import has_app_context
     return has_app_context()
