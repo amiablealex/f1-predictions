@@ -115,7 +115,7 @@
   <div class="status-banner status-banner--pending">Provisional points · may change</div>
 {% endif %}
 
-{% if not state.is_locked and is_self %}
+{% if can_edit and is_self %}
   <a href="{{ url_for('predictions.edit') }}" class="btn btn--primary btn--block" style="margin-bottom:1rem;">
     Edit predictions
   </a>

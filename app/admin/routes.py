@@ -20,14 +20,13 @@ from app.models.round import Round, RoundState, ScoringPhase, Session, SessionSt
 from app.scoring.provisional import describe as describe_missing
 from app.scoring.provisional import missing_inputs
 from app.models.user import PasswordResetToken, User
-from app.utils import admin_required
-from worker.ingest import session_triggers_phase
+from app.utils import admin_required, local_time
 from worker.jobs import (
     deadline_lock_job,
     driver_master_sync_job,
     finalise_session,
-    phase_scoring_job,
     reassess_session,
+    rescore_round,
     results_poll_job,
     run_full_pipeline,
     schedule_sync_job,
@@ -212,8 +211,23 @@ def round_detail(round_id: int):
         chip_plays=chip_plays, chip_names=chips.NAMES,
         chip_detail={p.id: chips.detail(p, rd) for p in chip_plays},
         lineup=_lineup_view(rd),
+        late_entry=_late_entry_view(rd),
         bare_csrf=FlaskForm(), title=f"Admin · R{rd.round_number}",
     )
+
+
+def _late_entry_view(rd: Round) -> dict:
+    """Live grants plus the player list, once the deadline has passed."""
+    from app.late_entry import round_grants
+    from app.lineups import is_open
+
+    if is_open(rd):
+        return {"show": False}
+    return {
+        "show": True,
+        "grants": round_grants(rd.id),
+        "users": db.session.query(User).order_by(User.username).all(),
+    }
 
 
 def _lineup_view(rd: Round) -> dict:
@@ -306,16 +320,45 @@ def round_add_driver(round_id: int):
     return _back(round_id)
 
 
-@admin_bp.route("/round/<int:round_id>/lock-toggle", methods=["POST"])
+@admin_bp.route("/round/<int:round_id>/late-entry", methods=["POST"])
 @login_required
 @admin_required
-def round_lock_toggle(round_id: int):
+def round_late_entry_grant(round_id: int):
+    """Let one player edit this round's predictions for a set time after
+    the deadline. The round stays locked for everyone else."""
+    from app.late_entry import grant
+
     if not FlaskForm().validate_on_submit():
         abort(400)
     rd = _round_or_404(round_id)
-    rd.predictions_locked = not rd.predictions_locked
+    try:
+        user_id = int(request.form.get("user_id", ""))
+        minutes = int(request.form.get("minutes", "").strip())
+    except ValueError:
+        flash("Pick a player and enter minutes as a whole number.", "error")
+        return _back(round_id)
+    user = db.session.get(User, user_id)
+    if user is None or not 1 <= minutes <= 24 * 60:
+        flash("Pick a player and enter between 1 and 1440 minutes.", "error")
+        return _back(round_id)
+    g = grant(rd.id, user.id, minutes)
     db.session.commit()
-    flash(f"Predictions {'locked' if rd.predictions_locked else 'unlocked'}.", "info")
+    flash(f"Late entry open for {user.username} until {local_time(g.expires_at, '%H:%M')}.", "success")
+    return _back(round_id)
+
+
+@admin_bp.route("/round/<int:round_id>/late-entry/<int:user_id>/revoke", methods=["POST"])
+@login_required
+@admin_required
+def round_late_entry_revoke(round_id: int, user_id: int):
+    from app.late_entry import revoke
+
+    if not FlaskForm().validate_on_submit():
+        abort(400)
+    _round_or_404(round_id)
+    revoke(round_id, user_id)
+    db.session.commit()
+    flash("Late entry closed.", "info")
     return _back(round_id)
 
 
@@ -395,15 +438,7 @@ def round_rescore(round_id: int):
     if not FlaskForm().validate_on_submit():
         abort(400)
     rd = _round_or_404(round_id)
-    triggered: list[str] = []
-    for s in rd.sessions:
-        if s.status not in (SessionStatus.COMPLETED, SessionStatus.PROVISIONAL):
-            continue
-        phase = session_triggers_phase(s.session_type)
-        if phase is None:
-            continue
-        phase_scoring_job(current_app, rd.id, phase)
-        triggered.append(phase.value)
+    triggered = rescore_round(current_app, rd)
     flash(
         f"Re-scored phases: {', '.join(triggered) or 'none (nothing with results yet)'}.",
         "success",
@@ -427,11 +462,7 @@ def round_chip_refund(round_id: int, play_id: int):
     who = play.user.username
     db.session.delete(play)
     db.session.commit()
-    for s in rd.sessions:
-        if s.status in (SessionStatus.COMPLETED, SessionStatus.PROVISIONAL):
-            phase = session_triggers_phase(s.session_type)
-            if phase is not None:
-                phase_scoring_job(current_app, rd.id, phase)
+    rescore_round(current_app, rd)
     flash(f"Refunded {who}'s chip and re-scored.", "success")
     return _back(round_id)
 

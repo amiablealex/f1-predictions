@@ -1,7 +1,7 @@
 """Chips (2027): chip_plays table, prediction_scores.multiplier, users.seen_notices.
 
 Revision ID: 20261201_chips
-Revises: 20261129_quali_times
+Revises: 20261206_late_entry
 Create Date: 2026-12-01
 """
 from __future__ import annotations
@@ -11,7 +11,7 @@ from alembic import op
 
 
 revision = "20261201_chips"
-down_revision = "20261129_quali_times"
+down_revision = "20261206_late_entry"
 branch_labels = None
 depends_on = None
 

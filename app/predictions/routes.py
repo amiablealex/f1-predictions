@@ -6,14 +6,14 @@ Once the round is locked, redirects the user to the round-view page.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
-
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 
 from app.api.jolpica import parse_lap_time
 from app.extensions import db, csrf
+from app.late_entry import can_edit
+from app.lineups import is_open
 from app.models.prediction import (
     DnfCountPrediction,
     FastestLapPrediction,
@@ -46,19 +46,30 @@ predictions_bp = Blueprint("predictions", __name__, template_folder="../template
 log = logging.getLogger(__name__)
 
 
-def _utcnow():
-    return datetime.now(timezone.utc)
-
-
 def _resolve_active_round() -> Round | None:
+    """A live late-entry grant takes priority over the next open round."""
     from flask import current_app
-    return get_current_round(current_app.config["F1_SEASON"])
+    from app.late_entry import granted_round
+
+    season = current_app.config["F1_SEASON"]
+    return granted_round(season, current_user.id) or get_current_round(season)
 
 
-def _displayed_active_round() -> Round | None:
-    """Locked-but-not-completed round, for the cross-banner on the form."""
+def _displayed_active_round(rd: Round) -> Round | None:
+    """Locked-but-not-completed round, for the cross-banner on the form.
+    Suppressed when it's the round being edited (late entry)."""
     from flask import current_app
-    return get_active_round(current_app.config["F1_SEASON"])
+    active = get_active_round(current_app.config["F1_SEASON"])
+    return None if active is not None and active.id == rd.id else active
+
+
+def _edit_window(rd: Round) -> dict:
+    """Template context for the form's lock line."""
+    from app.late_entry import edit_until
+    return {
+        "edit_until": edit_until(rd, current_user.id),
+        "late_entry": not is_open(rd),
+    }
 
 
 def _round_contributions(round_id: int) -> list[ContributionDefinition]:
@@ -103,10 +114,11 @@ def _form_context(rd: Round, existing: dict, form, *, pq_mode: bool = False) -> 
         contributions=[] if pq_mode else _round_contributions(rd.id),
         form=form,
         title="Predictions",
-        active_round=None if pq_mode else _displayed_active_round(),
+        active_round=None if pq_mode else _displayed_active_round(rd),
         pq_mode=pq_mode,
         chips_on=chips.enabled(rd.season),
         notice=None,
+        **_edit_window(rd),
     )
     if pq_mode:
         ctx["pq_closes"] = chips.post_quali_closes_at(rd)
@@ -165,7 +177,7 @@ def edit():
     if rd is None:
         return render_template("predictions/no_round.html", title="Predictions")
 
-    if rd.predictions_locked or (rd.predictions_deadline and rd.predictions_deadline <= _utcnow()):
+    if not can_edit(rd, current_user.id):
         return redirect(url_for("rounds.view", season=rd.season, round_number=rd.round_number))
 
     if not round_driver_choices(rd):
@@ -193,7 +205,7 @@ def submit():
     if rd is None:
         flash("There's no active round to submit for.", "error")
         return redirect(url_for("rounds.current"))
-    if rd.predictions_locked or (rd.predictions_deadline and rd.predictions_deadline <= _utcnow()):
+    if not can_edit(rd, current_user.id):
         flash("Predictions are locked for this round.", "error")
         return redirect(url_for("rounds.view", season=rd.season, round_number=rd.round_number))
 
@@ -214,6 +226,11 @@ def submit():
     if chip is not None:
         _save_chip(rd, current_user.id, chip)
     db.session.commit()
+    if not is_open(rd):
+        # Late entry: score anything that already has results.
+        from flask import current_app
+        from worker.jobs import rescore_round
+        rescore_round(current_app._get_current_object(), rd)
     flash("Predictions saved.", "success")
     return redirect(url_for("predictions.edit"))
 

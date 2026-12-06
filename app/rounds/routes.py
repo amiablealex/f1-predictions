@@ -240,6 +240,8 @@ def current():
 @rounds_bp.route("/round/<int:season>/<int:round_number>")
 @login_required
 def view(season: int, round_number: int):
+    from app.late_entry import can_edit
+
     rd = get_round_by_number(season, round_number)
     if rd is None:
         abort(404)
@@ -251,6 +253,7 @@ def view(season: int, round_number: int):
         prev_round=prev_rd,
         next_round=next_rd,
         is_self=True,
+        can_edit=can_edit(rd, current_user.id),
         viewed_user=current_user,
         leagues=user_leagues(current_user.id),
         friend_username=None,
@@ -354,6 +357,7 @@ def view_friend(season: int, round_number: int, username: str):
         prev_round=prev_rd,
         next_round=next_rd,
         is_self=False,
+        can_edit=False,
         viewed_user=friend,
         leagues=user_leagues(current_user.id),
         friend_username=friend.username,

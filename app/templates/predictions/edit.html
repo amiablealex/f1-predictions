@@ -24,8 +24,8 @@
     {# One line: deadline + countdown, with the chip rings on the right. #}
     <div class="deadline-line">
       <span class="deadline-line__text">
-        Locks <strong>{{ round_obj.predictions_deadline|local_time }}</strong>
-        <span data-countdown="{{ round_obj.predictions_deadline.isoformat() }}" class="countdown"></span>
+        {% if late_entry %}Late entry · open until{% else %}Locks{% endif %} <strong>{{ edit_until|local_time }}</strong>
+        <span data-countdown="{{ edit_until.isoformat() }}" class="countdown"></span>
       </span>
       {% if chips_on %}{% include "predictions/_chip_rings.html" %}{% endif %}
     </div>

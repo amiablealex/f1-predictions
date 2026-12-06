@@ -6,6 +6,7 @@ Flask-Migrate needs to autogenerate migrations.
 """
 from app.models.chip import ChipPlay
 from app.models.driver import Driver, RoundDriver
+from app.models.late_entry import LateEntryGrant
 from app.models.league import League, LeagueMembership
 from app.models.pitstop import PitStop
 from app.models.contribution import ContributionDefinition, ContributionPrediction
@@ -32,6 +33,7 @@ __all__ = [
     "ChipPlay",
     "Driver",
     "RoundDriver",
+    "LateEntryGrant",
     "League",
     "LeagueMembership",
     "PitStop",
